@@ -1198,11 +1198,7 @@ pub fn indent(writer: *std.Io.Writer, depth: usize) Error!void {
     while (i < depth) : (i += 1) try writer.writeAll("    ");
 }
 
-pub fn outputNameWithOptions(allocator: std.mem.Allocator, input: []const u8, suffix: []const u8, strip_proto_ext: bool) std.mem.Allocator.Error![]u8 {
-    const base = if (input.len == 0) "schema.proto" else input;
-    const stem = if (strip_proto_ext and std.mem.endsWith(u8, base, ".proto")) base[0 .. base.len - 6] else base;
-    return try std.fmt.allocPrint(allocator, "{s}{s}", .{ stem, suffix });
-}
+pub const outputNameWithOptions = @import("codegen/parameters.zig").outputNameWithOptions;
 
 pub fn extensionAppliesToMessage(file: *const schema.FileDescriptor, message: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) bool {
     const extendee = field.extendee orelse return false;

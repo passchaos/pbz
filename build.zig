@@ -1,4 +1,5 @@
 const std = @import("std");
+const parameters = @import("src/codegen/parameters.zig");
 
 pub const GenerateProtobufOptions = struct {
     /// Optional dependency handle for consumers that already called
@@ -20,15 +21,16 @@ pub const GenerateProtobufOptions = struct {
     /// Add the caller build root as a proto search path.
     include_build_root: bool = true,
     /// Raw protoc-gen-pbz parameter string. This is the same parameter surface
-    /// as `protoc --pbz_opt=...` / `protoc-gen-pbz`.
+    /// as `protoc --pbz_opt=...` / `protoc-gen-pbz`. Explicit entries here
+    /// override the corresponding typed defaults below.
     parameter: []const u8 = "",
     /// Directory basename inside zig-cache for generated files.
     output_dir_name: []const u8 = "pbz-generated",
-    /// Mirrors protoc-gen-pbz `output_suffix`; used by generatedFile().
+    /// Default output suffix for the generator and generatedFile().
     output_suffix: []const u8 = ".pb.zig",
-    /// Mirrors protoc-gen-pbz `strip_proto_ext`; used by generatedFile().
+    /// Default suffix stripping behavior for the generator and generatedFile().
     strip_proto_ext: bool = true,
-    /// Import name used by addModule() for the pbz runtime module.
+    /// Default import name for the generated code and addModule().
     pbz_import: []const u8 = "pbz",
 };
 
@@ -41,7 +43,7 @@ pub const ProtobufCodegen = struct {
     pbz_import: []const u8,
 
     pub fn generatedFile(self: ProtobufCodegen, b: *std.Build, proto_file: []const u8) std.Build.LazyPath {
-        const output_name = outputNameForProto(b, proto_file, self.output_suffix, self.strip_proto_ext);
+        const output_name = parameters.outputNameWithOptions(b.allocator, proto_file, self.output_suffix, self.strip_proto_ext) catch @panic("OOM");
         return self.output_dir.path(b, output_name);
     }
 
@@ -76,13 +78,45 @@ pub fn generateProtobuf(b: *std.Build, options: GenerateProtobufOptions) Protobu
     else
         b.dependencyFromBuildZig(@This(), .{}).artifact("protoc-gen-pbz");
 
-    const run = b.addSystemCommand(&.{options.protoc});
+    const generator = parameters.parse(options.parameter, .{
+        .output_suffix = options.output_suffix,
+        .strip_proto_ext = options.strip_proto_ext,
+        .pbz_import = options.pbz_import,
+    }) catch @panic("invalid generateProtobuf parameter");
+    if (!validParameterValue(generator.output_suffix) or !validParameterValue(generator.pbz_import))
+        @panic("invalid generateProtobuf output_suffix or pbz_import");
+
+    const sources = b.addWriteFiles();
+    const driver = b.addExecutable(.{
+        .name = "pbz-protoc-driver",
+        .root_module = b.createModule(.{
+            .root_source_file = sources.add("protoc_driver.zig", @embedFile("tools/protoc_driver.zig")),
+            .target = b.graph.host,
+            .optimize = .ReleaseFast,
+        }),
+    });
+    const run = b.addRunArtifact(driver);
+    run.setCwd(b.path("."));
+    if (std.fs.path.isAbsolute(options.protoc)) {
+        run.addFileArg(.{ .cwd_relative = options.protoc });
+    } else if (std.mem.indexOfAny(u8, options.protoc, "/\\") != null) {
+        run.addFileArg(b.path(options.protoc));
+    } else if (b.findProgram(&.{options.protoc}, &.{})) |resolved| {
+        run.addFileArg(.{ .cwd_relative = resolved });
+    } else |_| {
+        run.addArg(options.protoc);
+    }
+    _ = run.addDepFileOutputArg("pbz.d");
     run.addPrefixedArtifactArg("--plugin=protoc-gen-pbz=", plugin);
     if (options.include_build_root) run.addArg("--proto_path=.");
     for (options.include_paths) |path| run.addArg(b.fmt("--proto_path={s}", .{path}));
     for (options.include_dirs) |dir| run.addPrefixedDirectoryArg("--proto_path=", dir);
-    if (options.parameter.len != 0) run.addArg(b.fmt("--pbz_opt={s}", .{options.parameter}));
+    run.addArg(b.fmt(
+        "--pbz_opt=include_imports={},generated_info={},pbz_import={s},json={},text={},descriptor={},output_suffix={s},strip_proto_ext={}",
+        .{ generator.include_imports, generator.generated_info, generator.pbz_import, generator.emit_json, generator.emit_text, generator.emit_descriptor, generator.output_suffix, generator.strip_proto_ext },
+    ));
     const output_dir = run.addPrefixedOutputDirectoryArg("--pbz_out=", options.output_dir_name);
+    run.addArg("--");
     for (options.proto_files) |proto_file| {
         run.addFileInput(b.path(proto_file));
         run.addArg(proto_file);
@@ -91,18 +125,15 @@ pub fn generateProtobuf(b: *std.Build, options: GenerateProtobufOptions) Protobu
         .run = run,
         .step = &run.step,
         .output_dir = output_dir,
-        .output_suffix = b.dupe(options.output_suffix),
-        .strip_proto_ext = options.strip_proto_ext,
-        .pbz_import = b.dupe(options.pbz_import),
+        .output_suffix = b.dupe(generator.output_suffix),
+        .strip_proto_ext = generator.strip_proto_ext,
+        .pbz_import = b.dupe(generator.pbz_import),
     };
 }
 
-fn outputNameForProto(b: *std.Build, proto_file: []const u8, suffix: []const u8, strip_proto_ext: bool) []const u8 {
-    const stem = if (strip_proto_ext and std.mem.endsWith(u8, proto_file, ".proto"))
-        proto_file[0 .. proto_file.len - ".proto".len]
-    else
-        proto_file;
-    return b.fmt("{s}{s}", .{ stem, suffix });
+fn validParameterValue(value: []const u8) bool {
+    return value.len != 0 and std.mem.indexOfScalar(u8, value, ',') == null and
+        std.mem.trim(u8, value, " \t\r\n").len == value.len;
 }
 
 pub fn build(b: *std.Build) void {
@@ -123,13 +154,18 @@ pub fn build(b: *std.Build) void {
     });
     b.installArtifact(lib);
 
+    const host_mod = if (target.query.isNative()) mod else b.createModule(.{
+        .root_source_file = b.path("src/root.zig"),
+        .target = b.graph.host,
+        .optimize = optimize,
+    });
     const plugin_exe = b.addExecutable(.{
         .name = "protoc-gen-pbz",
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/protoc_gen_pbz.zig"),
-            .target = target,
+            .target = b.graph.host,
             .optimize = optimize,
-            .imports = &.{.{ .name = "pbz", .module = mod }},
+            .imports = &.{.{ .name = "pbz", .module = host_mod }},
         }),
     });
     b.installArtifact(plugin_exe);
@@ -319,6 +355,8 @@ pub fn build(b: *std.Build) void {
     const run_build_codegen_smoke = b.addRunArtifact(build_codegen_smoke_exe);
     const build_codegen_step = b.step("build-codegen-smoke", "Generate protobuf code during build.zig and run smoke test");
     build_codegen_step.dependOn(&run_build_codegen_smoke.step);
+    const build_codegen_downstream = b.addSystemCommand(&.{ python, "tools/smoke_build_codegen.py", b.graph.zig_exe });
+    build_codegen_step.dependOn(&build_codegen_downstream.step);
     examples_step.dependOn(&run_build_codegen_smoke.step);
 
     const bench_exe = b.addExecutable(.{
@@ -412,6 +450,7 @@ pub fn build(b: *std.Build) void {
 
     const check_step = b.step("check", "Run non-benchmark validation gates");
     check_step.dependOn(test_step);
+    check_step.dependOn(build_codegen_step);
     check_step.dependOn(generated_examples_check_step);
     check_step.dependOn(conformance_smoke_step);
     check_step.dependOn(cli_smoke_step);

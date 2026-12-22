@@ -6,16 +6,7 @@ const registry_mod = @import("../registry.zig");
 const cg = @import("../codegen.zig");
 const Error = cg.Error;
 
-const PluginParameterOptions = struct {
-    include_imports: bool = false,
-    generated_info: bool = true,
-    pbz_import: []const u8 = "pbz",
-    emit_json: bool = true,
-    emit_text: bool = true,
-    emit_descriptor: bool = true,
-    output_suffix: []const u8 = ".pb.zig",
-    strip_proto_ext: bool = true,
-};
+const parameters = @import("parameters.zig");
 
 pub fn generatePluginResponseFromRequestBytes(allocator: std.mem.Allocator, bytes: []const u8) Error![]u8 {
     var request = try plugin.CodeGeneratorRequest.decode(allocator, bytes);
@@ -36,7 +27,7 @@ pub fn runPluginRequest(allocator: std.mem.Allocator, request: *const plugin.Cod
 }
 
 pub fn generatePluginResponseFromRequest(allocator: std.mem.Allocator, request: *const plugin.CodeGeneratorRequest) Error![]u8 {
-    const options = parsePluginParameters(request.parameter) catch {
+    const options = parameters.parse(request.parameter, .{}) catch {
         return try encodePluginErrorResponse(allocator, "invalid generator parameter");
     };
 
@@ -65,54 +56,6 @@ pub fn generatePluginResponseFromRequest(allocator: std.mem.Allocator, request: 
     return try generatePluginResponseForSelected(allocator, selected.items, &registry, options);
 }
 
-pub fn parsePluginParameters(parameter: []const u8) error{InvalidPluginParameter}!PluginParameterOptions {
-    var options = PluginParameterOptions{};
-    var parts = std.mem.splitScalar(u8, parameter, ',');
-    while (parts.next()) |raw_part| {
-        const part = std.mem.trim(u8, raw_part, " \t\r\n");
-        if (part.len == 0) continue;
-        const key, const maybe_value = splitParameter(part);
-        if (std.mem.eql(u8, key, "include_imports") or std.mem.eql(u8, key, "emit_imports")) {
-            options.include_imports = try parseParameterBool(maybe_value orelse "true");
-        } else if (std.mem.eql(u8, key, "generated_info") or std.mem.eql(u8, key, "annotate_code")) {
-            options.generated_info = try parseParameterBool(maybe_value orelse "true");
-        } else if (std.mem.eql(u8, key, "pbz_import") or std.mem.eql(u8, key, "runtime_import")) {
-            options.pbz_import = maybe_value orelse return error.InvalidPluginParameter;
-            if (options.pbz_import.len == 0) return error.InvalidPluginParameter;
-        } else if (std.mem.eql(u8, key, "json") or std.mem.eql(u8, key, "emit_json")) {
-            options.emit_json = try parseParameterBool(maybe_value orelse "true");
-        } else if (std.mem.eql(u8, key, "text") or std.mem.eql(u8, key, "text_format") or std.mem.eql(u8, key, "emit_text")) {
-            options.emit_text = try parseParameterBool(maybe_value orelse "true");
-        } else if (std.mem.eql(u8, key, "descriptor") or std.mem.eql(u8, key, "emit_descriptor")) {
-            options.emit_descriptor = try parseParameterBool(maybe_value orelse "true");
-        } else if (std.mem.eql(u8, key, "output_suffix")) {
-            options.output_suffix = maybe_value orelse return error.InvalidPluginParameter;
-            if (options.output_suffix.len == 0) return error.InvalidPluginParameter;
-        } else if (std.mem.eql(u8, key, "strip_proto_ext")) {
-            options.strip_proto_ext = try parseParameterBool(maybe_value orelse "true");
-        } else if (std.mem.eql(u8, key, "paths")) {
-            const value = maybe_value orelse return error.InvalidPluginParameter;
-            if (!std.mem.eql(u8, value, "source_relative")) return error.InvalidPluginParameter;
-        } else {
-            return error.InvalidPluginParameter;
-        }
-    }
-    return options;
-}
-
-pub fn splitParameter(part: []const u8) struct { []const u8, ?[]const u8 } {
-    if (std.mem.indexOfScalar(u8, part, '=')) |idx| {
-        return .{ std.mem.trim(u8, part[0..idx], " \t\r\n"), std.mem.trim(u8, part[idx + 1 ..], " \t\r\n") };
-    }
-    return .{ part, null };
-}
-
-pub fn parseParameterBool(value: []const u8) error{InvalidPluginParameter}!bool {
-    if (std.ascii.eqlIgnoreCase(value, "true") or std.mem.eql(u8, value, "1")) return true;
-    if (std.ascii.eqlIgnoreCase(value, "false") or std.mem.eql(u8, value, "0")) return false;
-    return error.InvalidPluginParameter;
-}
-
 pub fn generatePluginResponse(allocator: std.mem.Allocator, files: []const *const schema.FileDescriptor) Error![]u8 {
     var registry = registry_mod.Registry.init(allocator);
     defer registry.deinit();
@@ -122,7 +65,7 @@ pub fn generatePluginResponse(allocator: std.mem.Allocator, files: []const *cons
     return try generatePluginResponseForSelected(allocator, files, &registry, .{});
 }
 
-pub fn generatePluginResponseForSelected(allocator: std.mem.Allocator, files: []const *const schema.FileDescriptor, registry: *const registry_mod.Registry, options: PluginParameterOptions) Error![]u8 {
+pub fn generatePluginResponseForSelected(allocator: std.mem.Allocator, files: []const *const schema.FileDescriptor, registry: *const registry_mod.Registry, options: parameters.Options) Error![]u8 {
     var response_files = try allocator.alloc(plugin.CodeGeneratorResponse.File, files.len);
     @memset(response_files, .{});
     var generated_infos = try allocator.alloc(schema.GeneratedCodeInfo, files.len);
@@ -137,7 +80,7 @@ pub fn generatePluginResponseForSelected(allocator: std.mem.Allocator, files: []
         allocator.free(response_files);
     }
     for (files, 0..) |file, i| {
-        const content = try cg.generateZigFileWithContext(.{ .allocator = allocator, .file = file, .registry = registry, .pbz_import = options.pbz_import, .emit_json = options.emit_json, .emit_text = options.emit_text, .output_suffix = options.output_suffix, .strip_proto_ext = options.strip_proto_ext });
+        const content = try cg.generateZigFileWithContext(.{ .allocator = allocator, .file = file, .registry = registry, .pbz_import = options.pbz_import, .emit_json = options.emit_json, .emit_text = options.emit_text, .emit_descriptor = options.emit_descriptor, .output_suffix = options.output_suffix, .strip_proto_ext = options.strip_proto_ext });
         errdefer allocator.free(content);
         const name = try cg.outputNameWithOptions(allocator, file.name, options.output_suffix, options.strip_proto_ext);
         if (options.generated_info) {
