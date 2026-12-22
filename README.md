@@ -116,8 +116,8 @@ The generated path decodes binary requests with generated types, encodes them,
 and normalizes the response through the registry-aware dynamic encoder so
 canonical byte layout matches the reference for cyclic raw fields and unknown
 field ordering. With `PBZ_CONFORMANCE_GENERATED_JSON=1` and
-`PBZ_CONFORMANCE_GENERATED_TEXT=1` the same 2817/445 results are produced
-entirely by generated parse/stringify/format code.
+`PBZ_CONFORMANCE_GENERATED_TEXT=1`, the same 2817/445 cases pass through the
+generated JSON and TextFormat entry points, including their dynamic fallbacks.
 Source parsing is also differentially checked against `protoc` 36.2: all 183
 `.proto` files shipped in the protobuf `src/` and `editions/` trees parse with
 `pbz.ProtoParser` with zero false rejections, covering custom FeatureSet

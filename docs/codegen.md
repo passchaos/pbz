@@ -24,6 +24,8 @@ For `package demo; message Person { ... }` in `person.proto`, the generated
 Generated files import the runtime as `@import("pbz")` by default; see
 `pbz_import` below. Output paths are always source-relative: `foo/bar.proto`
 produces `foo/bar.pb.zig` (subject to `output_suffix` and `strip_proto_ext`).
+When upgrading the generator, regenerate each importing module together with
+its generated dependencies so they share the same generated API.
 
 ## Generator parameters
 

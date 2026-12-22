@@ -402,6 +402,27 @@ benchmark harness.
   generated-code helpers, JSON, TextFormat, registry, WKT, codegen, and
   conformance helpers.
 
+## 0.1.1 focused performance checks
+
+These checks used Zig 0.16.0 ReleaseFast on macOS arm64.
+
+| Workload | Baseline allocations | 0.1.1 allocations | Baseline requested bytes | 0.1.1 requested bytes |
+|---|---:|---:|---:|---:|
+| Parse a valid Edition 2026 enum with 1,700 values | 2,896,835 | 5,138 | 195,270,960 | 2,161,899 |
+| Generated JSON round-trip with two nested `Any` values | 77 | 57 | 53,059 | 52,531 |
+
+The counters include parser results and temporary storage. Requested bytes
+measure cumulative allocation volume. The `Any` row includes the call-local
+descriptor setup. A prepared context moves that setup outside the round-trip.
+
+The six fixture rows in `bench/json_probe.zig` were interleaved across the
+baseline, the initial format context implementation, and the selected variant
+that passes only a boolean into JSON field parsing for schemas without
+`Any`. Across the six orders, the selected variant's medians ranged from
+0.5% faster to 1.3% slower than the baseline. The initial implementation's
+ScalarMix median was 6.4% slower in that run. The Linux cross-language matrix
+above records the earlier full comparative run.
+
 ## Remaining non-goals / open audit items
 
 These are not current full-gate blockers, but they should be revisited before

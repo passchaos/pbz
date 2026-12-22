@@ -493,7 +493,7 @@ pub const demo = struct {
             pub fn jsonParseValueWithOptions(allocator: std.mem.Allocator, arena_allocator: std.mem.Allocator, json_value: pbz.json.Value, options: @This().JsonParseOptions) anyerror!@This() {
                 var self = @This().init();
                 errdefer self.deinit(allocator);
-                try self.jsonFillFromValue(allocator, arena_allocator, json_value, options);
+                try self.jsonFillFromValue(allocator, arena_allocator, json_value, options.ignore_unknown_fields);
                 return self;
             }
 
@@ -511,7 +511,8 @@ pub const demo = struct {
                 return self;
             }
 
-            fn jsonFillFromValue(self: *@This(), allocator: std.mem.Allocator, arena_allocator: std.mem.Allocator, json_value: pbz.json.Value, options: @This().JsonParseOptions) !void {
+            fn jsonFillFromValue(self: *@This(), allocator: std.mem.Allocator, arena_allocator: std.mem.Allocator, json_value: pbz.json.Value, ignore_unknown_fields: bool) !void {
+                const options: @This().JsonParseOptions = .{ .ignore_unknown_fields = ignore_unknown_fields };
                 _ = &self;
                 _ = &allocator;
                 _ = &arena_allocator;
@@ -1683,7 +1684,7 @@ fn jsonWriteString(writer: *std.Io.Writer, value: []const u8) !void {
             pub fn jsonParseValueWithOptions(allocator: std.mem.Allocator, arena_allocator: std.mem.Allocator, json_value: pbz.json.Value, options: @This().JsonParseOptions) anyerror!@This() {
                 var self = @This().init();
                 errdefer self.deinit(allocator);
-                try self.jsonFillFromValue(allocator, arena_allocator, json_value, options);
+                try self.jsonFillFromValue(allocator, arena_allocator, json_value, options.ignore_unknown_fields);
                 return self;
             }
 
@@ -1701,7 +1702,8 @@ fn jsonWriteString(writer: *std.Io.Writer, value: []const u8) !void {
                 return self;
             }
 
-            fn jsonFillFromValue(self: *@This(), allocator: std.mem.Allocator, arena_allocator: std.mem.Allocator, json_value: pbz.json.Value, options: @This().JsonParseOptions) !void {
+            fn jsonFillFromValue(self: *@This(), allocator: std.mem.Allocator, arena_allocator: std.mem.Allocator, json_value: pbz.json.Value, ignore_unknown_fields: bool) !void {
+                const options: @This().JsonParseOptions = .{ .ignore_unknown_fields = ignore_unknown_fields };
                 _ = &self;
                 _ = &allocator;
                 _ = &arena_allocator;

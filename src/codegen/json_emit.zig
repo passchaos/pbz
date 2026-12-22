@@ -363,7 +363,9 @@ pub fn writeJsonParseMethods(ctx: *const CodegenContext, message: *const schema.
     try cg.indent(writer, depth + 1);
     try writer.writeAll("errdefer self.deinit(allocator);\n");
     try cg.indent(writer, depth + 1);
-    try writer.writeAll("try self.jsonFillFromValue(allocator, arena_allocator, json_value, options);\n");
+    try writer.print("try self.jsonFillFromValue(allocator, arena_allocator, json_value, {s});\n", .{
+        if (use_format_context) "options" else "options.ignore_unknown_fields",
+    });
     try cg.indent(writer, depth + 1);
     try writer.writeAll("return self;\n");
     try cg.indent(writer, depth);
@@ -396,7 +398,13 @@ pub fn writeJsonParseMethods(ctx: *const CodegenContext, message: *const schema.
     try writer.writeAll("}\n\n");
 
     try cg.indent(writer, depth);
-    try writer.writeAll("fn jsonFillFromValue(self: *@This(), allocator: std.mem.Allocator, arena_allocator: std.mem.Allocator, json_value: pbz.json.Value, options: @This().JsonParseOptions) !void {\n");
+    try writer.print("fn jsonFillFromValue(self: *@This(), allocator: std.mem.Allocator, arena_allocator: std.mem.Allocator, json_value: pbz.json.Value, {s}) !void {{\n", .{
+        if (use_format_context) "options: @This().JsonParseOptions" else "ignore_unknown_fields: bool",
+    });
+    if (!use_format_context) {
+        try cg.indent(writer, depth + 1);
+        try writer.writeAll("const options: @This().JsonParseOptions = .{ .ignore_unknown_fields = ignore_unknown_fields };\n");
+    }
     const has_parse_fields = messageJsonParseHasFields(ctx, message);
     try cg.indent(writer, depth + 1);
     try writer.writeAll("_ = &self;\n");

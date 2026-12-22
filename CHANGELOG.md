@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.1 — 2026-12-22
+
+- Generated TextFormat skips complete unknown fields, including nested values,
+  and honors `ignore_unknown_fields` in the conformant parser.
+- Generated JSON, TextFormat and `Any` share the transitive descriptor graph.
+  `initFormatContext` prepares a graph for reuse across calls.
+- `generateProtobuf` tracks imported schemas, uses a host-native plugin in
+  cross builds, and applies the same naming and runtime import options as
+  `protoc-gen-pbz`. The generator honors `descriptor=false`.
+- The source parser and descriptor decoder share linear enum value validation.
+  Binary, JSON, TextFormat and reflection share scope lookup.
+- Protobuf 36.2 conformance passes on both runtime paths. The source and
+  descriptor differential passes on all 183 upstream schemas.
+
 ## 0.1.0 — 2026-11-14
 
 First tagged release of pbz, a pure Zig Protocol Buffers toolkit for Zig 0.16.0.
