@@ -1899,14 +1899,17 @@ fn jsonWriteString(writer: *std.Io.Writer, value: []const u8) !void {
                 }
                 if (@This().textBlockField(line, "counts")) {
                     var entry = countsEntry{};
+                    const expected_close: u8 = if (std.mem.endsWith(u8, line, "{")) '}' else '>';
+                    var entry_closed = false;
                     while (lines.next()) |raw_entry_line| {
                         const entry_line = @This().textCleanLine(raw_entry_line, text_has_comments);
                         if (entry_line.len == 0) continue;
-                        if (std.mem.eql(u8, entry_line, "}") or std.mem.eql(u8, entry_line, ">")) break;
+                        if (std.mem.eql(u8, entry_line, "}") or std.mem.eql(u8, entry_line, ">")) { if (entry_line[0] != expected_close) return error.UnexpectedToken; entry_closed = true; break; }
                         if (@This().textFieldValue(entry_line, "key")) |raw_key| { entry.key = blk: { const decoded = try @This().textUnquote(try self._pbzOwnedAllocator(allocator), raw_key); if (!pbz.validateUtf8(decoded)) return error.InvalidUtf8; break :blk decoded; }; continue; }
                         if (@This().textFieldValue(entry_line, "value")) |raw_value| { entry.value = try @This().textInt(i32, raw_value); continue; }
                         return error.UnknownField;
                     }
+                    if (!entry_closed) return error.UnexpectedEof;
                     try @This().appendOrReplaceMapEntry_counts(allocator, &counts_list, entry);
                     continue;
                 }
@@ -28348,14 +28351,17 @@ fn jsonWriteString(writer: *std.Io.Writer, value: []const u8) !void {
                 if (line.len == 0) continue;
                 if (@This().textBlockField(line, "counts")) {
                     var entry = countsEntry{};
+                    const expected_close: u8 = if (std.mem.endsWith(u8, line, "{")) '}' else '>';
+                    var entry_closed = false;
                     while (lines.next()) |raw_entry_line| {
                         const entry_line = @This().textCleanLine(raw_entry_line, text_has_comments);
                         if (entry_line.len == 0) continue;
-                        if (std.mem.eql(u8, entry_line, "}") or std.mem.eql(u8, entry_line, ">")) break;
+                        if (std.mem.eql(u8, entry_line, "}") or std.mem.eql(u8, entry_line, ">")) { if (entry_line[0] != expected_close) return error.UnexpectedToken; entry_closed = true; break; }
                         if (@This().textFieldValue(entry_line, "key")) |raw_key| { entry.key = blk: { const decoded = try @This().textUnquote(try self._pbzOwnedAllocator(allocator), raw_key); if (!pbz.validateUtf8(decoded)) return error.InvalidUtf8; break :blk decoded; }; continue; }
                         if (@This().textFieldValue(entry_line, "value")) |raw_value| { entry.value = try @This().textInt(i32, raw_value); continue; }
                         return error.UnknownField;
                     }
+                    if (!entry_closed) return error.UnexpectedEof;
                     try @This().appendOrReplaceMapEntry_counts(allocator, &counts_list, entry);
                     continue;
                 }
@@ -30219,10 +30225,12 @@ fn jsonWriteString(writer: *std.Io.Writer, value: []const u8) !void {
                 if (@This().textBlockField(line, "audits")) {
                     var entry = auditsEntry{};
                     errdefer entry.value.deinit(allocator);
+                    const expected_close: u8 = if (std.mem.endsWith(u8, line, "{")) '}' else '>';
+                    var entry_closed = false;
                     while (lines.next()) |raw_entry_line| {
                         const entry_line = @This().textCleanLine(raw_entry_line, text_has_comments);
                         if (entry_line.len == 0) continue;
-                        if (std.mem.eql(u8, entry_line, "}") or std.mem.eql(u8, entry_line, ">")) break;
+                        if (std.mem.eql(u8, entry_line, "}") or std.mem.eql(u8, entry_line, ">")) { if (entry_line[0] != expected_close) return error.UnexpectedToken; entry_closed = true; break; }
                         if (@This().textFieldValue(entry_line, "key")) |raw_key| { entry.key = blk: { const decoded = try @This().textUnquote(try self._pbzOwnedAllocator(allocator), raw_key); if (!pbz.validateUtf8(decoded)) return error.InvalidUtf8; break :blk decoded; }; continue; }
                         if (@This().textBlockField(entry_line, "value")) {
                             const block = try @This().textBlock(allocator, &lines, text_has_comments);
@@ -30237,6 +30245,7 @@ fn jsonWriteString(writer: *std.Io.Writer, value: []const u8) !void {
                         }
                         return error.UnknownField;
                     }
+                    if (!entry_closed) return error.UnexpectedEof;
                     try @This().appendOrReplaceMapEntry_audits(allocator, &audits_list, entry);
                     continue;
                 }

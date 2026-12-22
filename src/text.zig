@@ -442,9 +442,9 @@ fn registryEnumDescriptor(file: *const schema.FileDescriptor, registry: ?*const 
         if (file.findEnumDeep(name)) |enumeration| return enumeration;
     }
     if (registry) |reg| {
-        var scope_buf: [512]u8 = undefined;
-        const scope = registry_mod.symbol_scope.lookupScope(file, current, &scope_buf);
-        if (reg.lookupEnum(file, name, scope)) |enumeration| return enumeration;
+        if (current) |message| {
+            if (reg.lookupEnumInContext(file, message, name)) |enumeration| return enumeration;
+        } else if (reg.lookupEnum(file, name, file.package)) |enumeration| return enumeration;
         if (field) |descriptor| {
             if (reg.findEnum(name, descriptor.name)) |enumeration| return enumeration;
         }

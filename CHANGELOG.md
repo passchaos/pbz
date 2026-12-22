@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Reject mismatched generated descriptor contexts and conflicting same-name
+  schemas; validate format graphs once and prepare symbol indexes.
+- Enforce map TextFormat closing delimiters and canonical JSON for generated
+  top-level well-known types.
+- Invalidate generated code after additions or removals in include directories.
+- Reject failed or incomplete corpus runs and failed generated conformance
+  builds; add fault-injection smoke checks.
+- Resolve long relative symbols without a fixed name buffer limit.
+- Prepare indexes for wide dynamic messages and register loader graphs in bulk.
+- Split reflection file/descriptor metadata from message operations.
+
 ## 0.1.1 — 2026-12-22
 
 - Generated TextFormat skips complete unknown fields, including nested values,

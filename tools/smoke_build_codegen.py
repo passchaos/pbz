@@ -21,7 +21,7 @@ pub fn build(b: *std.Build) void {
     const generated = pbz.generateProtobuf(b, .{
         .dependency = dep,
         .proto_files = if (single) &.{"app.proto"} else &.{ "app.proto", "other.proto" },
-        .include_dirs = &.{b.path("shared schemas")},
+        .include_dirs = &.{ b.path("preferred schemas"), b.path("shared schemas") },
         .output_suffix = ".ignored.zig",
         .parameter = "include_imports,runtime_import=runtime,strip_proto_ext=false,output_suffix=.wire.zig,descriptor=false",
     });
@@ -67,6 +67,8 @@ def main():
         project = Path(temporary)
         shared = project / "shared schemas"
         shared.mkdir()
+        preferred = project / "preferred schemas"
+        preferred.mkdir()
         dependency = json.dumps(os.path.relpath(ROOT, project).replace(os.sep, "/"), ensure_ascii=False)
         write(project, "build.zig.zon", f"""\
 .{{ .name = .pbz_audit, .version = "0.0.0", .fingerprint = 0x659e4d9ee98920e6,
@@ -81,6 +83,10 @@ def main():
         write(shared, "leaf.proto", 'syntax = "proto3"; message Leaf { int32 before_edit = 1; }\n')
         check_build(zig, project, "before_edit")
         write(shared, "leaf.proto", 'syntax = "proto3"; message Leaf { int32 after_edit = 1; }\n')
+        check_build(zig, project, "after_edit")
+        write(preferred, "leaf.proto", 'syntax = "proto3"; message Leaf { int32 preferred_source = 1; }\n')
+        check_build(zig, project, "preferred_source")
+        (preferred / "leaf.proto").unlink()
         check_build(zig, project, "after_edit")
         check_build(zig, project, "after_edit", "-Dsingle-input=true", "-Dtarget=riscv64-linux")
     print("pbz downstream codegen smoke test passed")

@@ -139,6 +139,15 @@ and its generated imports. After initialization, concurrent readers can share
 the context while its owner keeps it alive. Generated `Any` JSON also reuses
 one lazily initialized context within a single call.
 
+A context accepts only nodes from its generated descriptor graph. Passing a
+context from another generated module returns `SchemaMismatch`, even when
+the schemas use the same virtual filename. Conflicting same-name descriptors
+within a graph also fail preparation.
+
+Generated top-level well-known types use the same canonical JSON forms as
+embedded fields: Timestamp and Duration strings, scalar wrappers, and
+Struct/Value/ListValue objects and arrays.
+
 ### Zero-copy views and iterators
 
 - `*FieldView` / `*BytesView` / `*StringView` — borrowed length-delimited
@@ -195,6 +204,8 @@ const person_pb = generated.addModule(b, "person_pb", "proto/person.proto", targ
 The helper runs the host build of `protoc-gen-pbz` even when the output
 consumer targets another platform. Zig tracks the transitive input paths
 reported by `protoc` so imported schema edits invalidate generated outputs.
+The helper snapshots the available `.proto` paths in each include directory
+so adding or deleting a higher-priority source also invalidates generation.
 
 `output_suffix`, `strip_proto_ext`, and `pbz_import` provide typed defaults.
 Explicit entries in `parameter` override those defaults for both generation

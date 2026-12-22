@@ -109,10 +109,14 @@ pub const UnknownField = struct {
 };
 
 pub const DynamicMessage = struct {
+    const index_threshold = 32;
     allocator: std.mem.Allocator,
     descriptor: *const schema.MessageDescriptor,
     fields: std.ArrayList(FieldValue) = .empty,
     unknown_fields: std.ArrayList(UnknownField) = .empty,
+    field_index: std.AutoHashMapUnmanaged(wire.FieldNumber, usize) = .empty,
+    schema_index: std.AutoHashMapUnmanaged(wire.FieldNumber, usize) = .empty,
+    indexed_fields: []const schema.FieldDescriptor = &.{},
 
     pub fn init(allocator: std.mem.Allocator, descriptor: *const schema.MessageDescriptor) DynamicMessage {
         return .{ .allocator = allocator, .descriptor = descriptor };
@@ -121,6 +125,8 @@ pub const DynamicMessage = struct {
     pub fn deinit(self: *DynamicMessage) void {
         for (self.fields.items) |*field| field.deinit(self.allocator);
         self.fields.deinit(self.allocator);
+        self.field_index.deinit(self.allocator);
+        self.schema_index.deinit(self.allocator);
         for (self.unknown_fields.items) |*field| field.deinit(self.allocator);
         self.unknown_fields.deinit(self.allocator);
         self.* = undefined;
@@ -129,6 +135,7 @@ pub const DynamicMessage = struct {
     pub fn clear(self: *DynamicMessage) void {
         for (self.fields.items) |*field| field.deinit(self.allocator);
         self.fields.clearRetainingCapacity();
+        self.field_index.clearRetainingCapacity();
         for (self.unknown_fields.items) |*field| field.deinit(self.allocator);
         self.unknown_fields.clearRetainingCapacity();
     }
@@ -153,6 +160,11 @@ pub const DynamicMessage = struct {
     }
 
     pub fn getByNumber(self: *const DynamicMessage, number: wire.FieldNumber) ?*const FieldValue {
+        if (self.field_index.count() == self.fields.items.len) {
+            const index = self.field_index.get(number) orelse return null;
+            if (index < self.fields.items.len and self.fields.items[index].descriptor.number == number)
+                return &self.fields.items[index];
+        }
         for (self.fields.items) |*field| {
             if (field.descriptor.number == number) return field;
         }
@@ -224,8 +236,7 @@ pub const DynamicMessage = struct {
         var index: usize = 0;
         while (index < self.fields.items.len) : (index += 1) {
             if (self.fields.items[index].descriptor.number == field.number) {
-                self.fields.items[index].deinit(self.allocator);
-                _ = self.fields.swapRemove(index);
+                self.removeFieldAt(index);
                 return true;
             }
         }
@@ -293,8 +304,7 @@ pub const DynamicMessage = struct {
             const entry = &self.fields.items[index];
             const same_oneof = if (entry.descriptor.oneof_name) |name| std.mem.eql(u8, name, oneof_name) else false;
             if (same_oneof) {
-                entry.deinit(self.allocator);
-                _ = self.fields.swapRemove(index);
+                self.removeFieldAt(index);
                 removed = true;
                 continue;
             }
@@ -864,6 +874,21 @@ pub const DynamicMessage = struct {
     }
 
     fn getOrCreateMutable(self: *DynamicMessage, field: *const schema.FieldDescriptor) std.mem.Allocator.Error!*FieldValue {
+        if (self.descriptor.fields.items.len >= index_threshold or self.fields.items.len >= index_threshold) {
+            try self.ensureFieldIndex();
+            if (self.field_index.get(field.number)) |index| {
+                if (index < self.fields.items.len and self.fields.items[index].descriptor.number == field.number)
+                    return &self.fields.items[index];
+                self.field_index.clearRetainingCapacity();
+                try self.ensureFieldIndex();
+                if (self.field_index.get(field.number)) |corrected| return &self.fields.items[corrected];
+            }
+            try self.field_index.ensureUnusedCapacity(self.allocator, 1);
+            try self.fields.append(self.allocator, .{ .descriptor = field });
+            const index = self.fields.items.len - 1;
+            self.field_index.putAssumeCapacity(field.number, index);
+            return &self.fields.items[index];
+        }
         for (self.fields.items) |*entry| {
             if (entry.descriptor.number == field.number) return entry;
         }
@@ -872,10 +897,51 @@ pub const DynamicMessage = struct {
     }
 
     fn findMutableByNumber(self: *DynamicMessage, number: wire.FieldNumber) ?*FieldValue {
-        for (self.fields.items) |*entry| {
-            if (entry.descriptor.number == number) return entry;
-        }
+        if (self.getByNumber(number)) |field| return @constCast(field);
         return null;
+    }
+
+    fn ensureFieldIndex(self: *DynamicMessage) std.mem.Allocator.Error!void {
+        if (self.field_index.count() == self.fields.items.len) return;
+        self.field_index.clearRetainingCapacity();
+        const count = std.math.cast(u32, self.fields.items.len) orelse return error.OutOfMemory;
+        try self.field_index.ensureTotalCapacity(self.allocator, count);
+        for (self.fields.items, 0..) |field, index|
+            self.field_index.putAssumeCapacity(field.descriptor.number, index);
+    }
+
+    fn removeFieldAt(self: *DynamicMessage, index: usize) void {
+        const indexed = self.field_index.count() == self.fields.items.len;
+        const number = self.fields.items[index].descriptor.number;
+        self.fields.items[index].deinit(self.allocator);
+        _ = self.fields.swapRemove(index);
+        if (indexed) {
+            _ = self.field_index.remove(number);
+            if (index < self.fields.items.len)
+                self.field_index.getPtr(self.fields.items[index].descriptor.number).?.* = index;
+        } else self.field_index.clearRetainingCapacity();
+    }
+
+    fn prepareSchemaIndex(self: *DynamicMessage) std.mem.Allocator.Error!void {
+        const fields = self.descriptor.fields.items;
+        if (fields.len < index_threshold) return;
+        if (fields.ptr == self.indexed_fields.ptr and fields.len == self.indexed_fields.len) return;
+        self.indexed_fields = &.{};
+        self.schema_index.clearRetainingCapacity();
+        try self.schema_index.ensureTotalCapacity(self.allocator, std.math.cast(u32, fields.len) orelse return error.OutOfMemory);
+        for (fields, 0..) |field, index| {
+            const slot = self.schema_index.getOrPutAssumeCapacity(field.number);
+            if (!slot.found_existing) slot.value_ptr.* = index;
+        }
+        self.indexed_fields = fields;
+    }
+
+    fn findSchemaField(self: *const DynamicMessage, number: wire.FieldNumber) ?*const schema.FieldDescriptor {
+        if (self.descriptor.fields.items.len >= index_threshold) {
+            const index = self.schema_index.get(number) orelse return null;
+            return &self.descriptor.fields.items[index];
+        }
+        return self.descriptor.findFieldByNumber(number);
     }
 
     fn clearOneofExcept(self: *DynamicMessage, oneof_name: []const u8, keep_number: wire.FieldNumber) void {
@@ -884,8 +950,7 @@ pub const DynamicMessage = struct {
             const entry = &self.fields.items[index];
             const same_oneof = if (entry.descriptor.oneof_name) |name| std.mem.eql(u8, name, oneof_name) else false;
             if (same_oneof and entry.descriptor.number != keep_number) {
-                entry.deinit(self.allocator);
-                _ = self.fields.swapRemove(index);
+                self.removeFieldAt(index);
                 continue;
             }
             index += 1;
@@ -1044,6 +1109,7 @@ pub const DynamicMessage = struct {
     }
 
     fn decodeStream(self: *DynamicMessage, file: *const schema.FileDescriptor, registry: ?*const registry_mod.Registry, reader: *wire.Reader, end_group: ?wire.FieldNumber) DecodeError!void {
+        try self.prepareSchemaIndex();
         while (try reader.nextTag()) |tag| {
             if (tag.wire_type == .end_group) {
                 if (end_group) |expected| {
@@ -1059,7 +1125,7 @@ pub const DynamicMessage = struct {
             }
 
             const start = reader.lastTagStart();
-            const field = self.descriptor.findFieldByNumber(tag.number) orelse registryExtension(registry, self.descriptor, tag.number) orelse {
+            const field = self.findSchemaField(tag.number) orelse registryExtension(registry, self.descriptor, tag.number) orelse {
                 try reader.skipValue(tag);
                 try self.addUnknownRaw(tag.number, tag.wire_type, reader.input[start..reader.position()]);
                 continue;
@@ -1808,9 +1874,7 @@ fn registryEnumDescriptor(file: *const schema.FileDescriptor, registry: ?*const 
         if (std.mem.indexOfScalar(u8, enum_name, '.') == null) {
             if (current.findEnumDeep(enum_name) orelse file.findEnumDeep(enum_name)) |enumeration| return enumeration;
         }
-        var scope_buf: [512]u8 = undefined;
-        const scope = registry_mod.symbol_scope.lookupScope(file, current, &scope_buf);
-        if (reg.lookupEnum(file, enum_name, scope)) |enumeration| return enumeration;
+        if (reg.lookupEnumInContext(file, current, enum_name)) |enumeration| return enumeration;
     }
     return current.findEnumDeep(enum_name) orelse file.findEnumDeep(enum_name);
 }

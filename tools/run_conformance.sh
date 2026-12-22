@@ -24,16 +24,19 @@ OPTIMIZE="${PBZ_CONFORMANCE_OPTIMIZE:-ReleaseFast}"
 TARGET="$ROOT/zig-out/bin/pbz-conformance"
 FAILURE_LIST=/dev/null
 mkdir -p "$OUTPUT_DIR"
-if [ "$MODE" = "generated" ]; then
-  if zig build -Doptimize="$OPTIMIZE" conformance-generated >/dev/null; then
+case "$MODE" in
+  generated)
+    zig build -Doptimize="$OPTIMIZE" conformance-generated
     TARGET="$ROOT/zig-out/bin/pbz-conformance-generated"
-  else
-    echo "generated conformance runner failed to build; falling back to the dynamic runner" >&2
-    zig build -Doptimize="$OPTIMIZE" >/dev/null
-  fi
-else
-  zig build -Doptimize="$OPTIMIZE" >/dev/null
-fi
+    ;;
+  dynamic)
+    zig build -Doptimize="$OPTIMIZE"
+    ;;
+  *)
+    echo "invalid PBZ_CONFORMANCE_MODE: $MODE (expected generated or dynamic)" >&2
+    exit 2
+    ;;
+esac
 exec "$RUNNER" \
   --enforce_recommended \
   --output_dir "$OUTPUT_DIR" \

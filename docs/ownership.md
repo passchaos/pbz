@@ -63,6 +63,16 @@ individually.
 from it. `DynamicMessage.deinit` releases field storage; `clone` deep-copies
 into a new allocator.
 
+Wide messages prepare descriptor-number and present-field indexes lazily.
+Use the mutation methods to maintain present fields, and keep the borrowed
+descriptor graph stable while a message uses it. `clear` retains index capacity;
+`deinit` frees it.
+
+`Registry.addFiles` validates a completed graph once. Call
+`prepareLookupIndex` after registration for repeated symbol lookups. The
+indexed descriptor graph must stay stable; call `clearLookupIndex` before
+editing it. Subsequent registration invalidates the lookup index.
+
 ## Recommended patterns
 
 1. **Request-scoped arena.** Allocate a per-request `ArenaAllocator`, decode

@@ -2241,53 +2241,65 @@ fn jsonWriteString(writer: *std.Io.Writer, value: []const u8) !void {
                     if (line.len == 0) continue;
                     if (@This().textBlockField(line, "by_int") or @This().textBlockField(line, "byInt")) {
                         var entry = by_intEntry{};
+                        const expected_close: u8 = if (std.mem.endsWith(u8, line, "{")) '}' else '>';
+                        var entry_closed = false;
                         while (lines.next()) |raw_entry_line| {
                             const entry_line = @This().textCleanLine(raw_entry_line, text_has_comments);
                             if (entry_line.len == 0) continue;
-                            if (std.mem.eql(u8, entry_line, "}") or std.mem.eql(u8, entry_line, ">")) break;
+                            if (std.mem.eql(u8, entry_line, "}") or std.mem.eql(u8, entry_line, ">")) { if (entry_line[0] != expected_close) return error.UnexpectedToken; entry_closed = true; break; }
                             if (@This().textFieldValue(entry_line, "key")) |raw_key| { entry.key = try @This().textInt(i32, raw_key); continue; }
                             if (@This().textFieldValue(entry_line, "value")) |raw_value| { entry.value = blk: { const decoded = try @This().textUnquote(try self._pbzOwnedAllocator(allocator), raw_value); if (!pbz.validateUtf8(decoded)) return error.InvalidUtf8; break :blk decoded; }; continue; }
                             return error.UnknownField;
                         }
+                        if (!entry_closed) return error.UnexpectedEof;
                         try @This().appendOrReplaceMapEntry_by_int(allocator, &by_int_list, entry);
                         continue;
                     }
                     if (@This().textBlockField(line, "by_bool") or @This().textBlockField(line, "byBool")) {
                         var entry = by_boolEntry{};
+                        const expected_close: u8 = if (std.mem.endsWith(u8, line, "{")) '}' else '>';
+                        var entry_closed = false;
                         while (lines.next()) |raw_entry_line| {
                             const entry_line = @This().textCleanLine(raw_entry_line, text_has_comments);
                             if (entry_line.len == 0) continue;
-                            if (std.mem.eql(u8, entry_line, "}") or std.mem.eql(u8, entry_line, ">")) break;
+                            if (std.mem.eql(u8, entry_line, "}") or std.mem.eql(u8, entry_line, ">")) { if (entry_line[0] != expected_close) return error.UnexpectedToken; entry_closed = true; break; }
                             if (@This().textFieldValue(entry_line, "key")) |raw_key| { entry.key = try @This().textBool(raw_key); continue; }
                             if (@This().textFieldValue(entry_line, "value")) |raw_value| { entry.value = try @This().textInt(i32, raw_value); continue; }
                             return error.UnknownField;
                         }
+                        if (!entry_closed) return error.UnexpectedEof;
                         try @This().appendOrReplaceMapEntry_by_bool(allocator, &by_bool_list, entry);
                         continue;
                     }
                     if (@This().textBlockField(line, "by_i64") or @This().textBlockField(line, "byI64")) {
                         var entry = by_i64Entry{};
+                        const expected_close: u8 = if (std.mem.endsWith(u8, line, "{")) '}' else '>';
+                        var entry_closed = false;
                         while (lines.next()) |raw_entry_line| {
                             const entry_line = @This().textCleanLine(raw_entry_line, text_has_comments);
                             if (entry_line.len == 0) continue;
-                            if (std.mem.eql(u8, entry_line, "}") or std.mem.eql(u8, entry_line, ">")) break;
+                            if (std.mem.eql(u8, entry_line, "}") or std.mem.eql(u8, entry_line, ">")) { if (entry_line[0] != expected_close) return error.UnexpectedToken; entry_closed = true; break; }
                             if (@This().textFieldValue(entry_line, "key")) |raw_key| { entry.key = try @This().textInt(i64, raw_key); continue; }
                             if (@This().textFieldValue(entry_line, "value")) |raw_value| { entry.value = blk: { const decoded = try @This().textUnquote(try self._pbzOwnedAllocator(allocator), raw_value); if (!pbz.validateUtf8(decoded)) return error.InvalidUtf8; break :blk decoded; }; continue; }
                             return error.UnknownField;
                         }
+                        if (!entry_closed) return error.UnexpectedEof;
                         try @This().appendOrReplaceMapEntry_by_i64(allocator, &by_i64_list, entry);
                         continue;
                     }
                     if (@This().textBlockField(line, "by_u64") or @This().textBlockField(line, "byU64")) {
                         var entry = by_u64Entry{};
+                        const expected_close: u8 = if (std.mem.endsWith(u8, line, "{")) '}' else '>';
+                        var entry_closed = false;
                         while (lines.next()) |raw_entry_line| {
                             const entry_line = @This().textCleanLine(raw_entry_line, text_has_comments);
                             if (entry_line.len == 0) continue;
-                            if (std.mem.eql(u8, entry_line, "}") or std.mem.eql(u8, entry_line, ">")) break;
+                            if (std.mem.eql(u8, entry_line, "}") or std.mem.eql(u8, entry_line, ">")) { if (entry_line[0] != expected_close) return error.UnexpectedToken; entry_closed = true; break; }
                             if (@This().textFieldValue(entry_line, "key")) |raw_key| { entry.key = try @This().textInt(u64, raw_key); continue; }
                             if (@This().textFieldValue(entry_line, "value")) |raw_value| { entry.value = blk: { const decoded = try @This().textUnquote(try self._pbzOwnedAllocator(allocator), raw_value); if (!pbz.validateUtf8(decoded)) return error.InvalidUtf8; break :blk decoded; }; continue; }
                             return error.UnknownField;
                         }
+                        if (!entry_closed) return error.UnexpectedEof;
                         try @This().appendOrReplaceMapEntry_by_u64(allocator, &by_u64_list, entry);
                         continue;
                     }

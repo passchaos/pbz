@@ -1,6 +1,5 @@
 const std = @import("std");
 const schema = @import("schema.zig");
-const parser = @import("parser.zig");
 const registry_mod = @import("registry.zig");
 const dynamic = @import("dynamic.zig");
 const wire = @import("wire.zig");
@@ -11,6 +10,9 @@ const ValueTag = std.meta.Tag(dynamic.Value);
 const DefaultTag = std.meta.Tag(dynamic.DefaultValue);
 const OptionTag = std.meta.Tag(schema.OptionValue);
 
+const file_metadata = @import("reflect/file.zig");
+const descriptor_metadata = @import("reflect/descriptor.zig");
+
 pub const Reflection = struct {
     allocator: std.mem.Allocator,
     registry: *const registry_mod.Registry,
@@ -19,2322 +21,499 @@ pub const Reflection = struct {
         return .{ .allocator = allocator, .registry = registry };
     }
 
-    pub fn file(self: Reflection, path: []const u8) Error!*const schema.FileDescriptor {
-        return self.registry.findFile(path) orelse error.UnknownFile;
-    }
-
-    pub fn fileName(_: Reflection, file_descriptor: *const schema.FileDescriptor) []const u8 {
-        return file_descriptor.name;
-    }
-
-    pub fn filePackage(_: Reflection, file_descriptor: *const schema.FileDescriptor) []const u8 {
-        return file_descriptor.package;
-    }
-
-    pub fn fileSyntax(_: Reflection, file_descriptor: *const schema.FileDescriptor) schema.Syntax {
-        return file_descriptor.syntax;
-    }
-
-    pub fn fileEdition(_: Reflection, file_descriptor: *const schema.FileDescriptor) schema.Edition {
-        return file_descriptor.edition;
-    }
-
-    pub fn fileFeatures(_: Reflection, file_descriptor: *const schema.FileDescriptor) schema.FeatureSet {
-        return file_descriptor.features;
-    }
-
-    pub fn featureSetFieldPresence(_: Reflection, features: schema.FeatureSet) schema.FeatureSet.FieldPresence {
-        return features.field_presence;
-    }
-
-    pub fn featureSetEnumType(_: Reflection, features: schema.FeatureSet) schema.FeatureSet.EnumType {
-        return features.enum_type;
-    }
-
-    pub fn featureSetRepeatedFieldEncoding(_: Reflection, features: schema.FeatureSet) schema.FeatureSet.RepeatedFieldEncoding {
-        return features.repeated_field_encoding;
-    }
-
-    pub fn featureSetUtf8Validation(_: Reflection, features: schema.FeatureSet) schema.FeatureSet.Utf8Validation {
-        return features.utf8_validation;
-    }
-
-    pub fn featureSetMessageEncoding(_: Reflection, features: schema.FeatureSet) schema.FeatureSet.MessageEncoding {
-        return features.message_encoding;
-    }
-
-    pub fn featureSetJsonFormat(_: Reflection, features: schema.FeatureSet) schema.FeatureSet.JsonFormat {
-        return features.json_format;
-    }
-
-    pub fn featureSetEnforceNamingStyle(_: Reflection, features: schema.FeatureSet) schema.FeatureSet.EnforceNamingStyle {
-        return features.enforce_naming_style;
-    }
-
-    pub fn featureSetDefaultSymbolVisibility(_: Reflection, features: schema.FeatureSet) schema.FeatureSet.DefaultSymbolVisibility {
-        return features.default_symbol_visibility;
-    }
-
-    pub fn featureSetEnforceProtoLimits(_: Reflection, features: schema.FeatureSet) schema.FeatureSet.EnforceProtoLimits {
-        return features.enforce_proto_limits;
-    }
-
-    pub fn featureSetEqual(_: Reflection, lhs: schema.FeatureSet, rhs: schema.FeatureSet) bool {
-        return lhs.eql(rhs);
-    }
-
-    pub fn featureSetDefaultsCount(_: Reflection, defaults: *const schema.FeatureSetDefaults) usize {
-        return defaults.defaults.items.len;
-    }
-
-    pub fn featureSetDefaultsAt(_: Reflection, defaults: *const schema.FeatureSetDefaults, index: usize) Error!*const schema.FeatureSetEditionDefault {
-        if (index >= defaults.defaults.items.len) return error.UnknownField;
-        return &defaults.defaults.items[index];
-    }
-
-    pub fn featureSetDefaultsIndex(_: Reflection, defaults: *const schema.FeatureSetDefaults, entry: *const schema.FeatureSetEditionDefault) Error!usize {
-        for (defaults.defaults.items, 0..) |*candidate, index| {
-            if (candidate == entry) return index;
-        }
-        return error.UnknownField;
-    }
-
-    pub fn featureSetDefaultsForEdition(_: Reflection, defaults: *const schema.FeatureSetDefaults, edition: schema.Edition) Error!*const schema.FeatureSetEditionDefault {
-        return defaults.defaultsForEdition(edition) orelse error.UnknownField;
-    }
-
-    pub fn featureSetDefaultsHasOverridableFeaturesForEdition(_: Reflection, defaults: *const schema.FeatureSetDefaults, edition: schema.Edition) bool {
-        return defaults.overridableFeaturesForEdition(edition) != null;
-    }
-
-    pub fn featureSetDefaultsOverridableFeaturesForEdition(_: Reflection, defaults: *const schema.FeatureSetDefaults, edition: schema.Edition) Error!schema.FeatureSet {
-        return defaults.overridableFeaturesForEdition(edition) orelse error.MissingField;
-    }
-
-    pub fn featureSetDefaultsHasFixedFeaturesForEdition(_: Reflection, defaults: *const schema.FeatureSetDefaults, edition: schema.Edition) bool {
-        return defaults.fixedFeaturesForEdition(edition) != null;
-    }
-
-    pub fn featureSetDefaultsFixedFeaturesForEdition(_: Reflection, defaults: *const schema.FeatureSetDefaults, edition: schema.Edition) Error!schema.FeatureSet {
-        return defaults.fixedFeaturesForEdition(edition) orelse error.MissingField;
-    }
-
-    pub fn featureSetDefaultsHasMinimumEdition(_: Reflection, defaults: *const schema.FeatureSetDefaults) bool {
-        return defaults.minimum_edition != null;
-    }
-
-    pub fn featureSetDefaultsMinimumEdition(_: Reflection, defaults: *const schema.FeatureSetDefaults) Error!schema.Edition {
-        return defaults.minimum_edition orelse error.MissingField;
-    }
-
-    pub fn featureSetDefaultsHasMaximumEdition(_: Reflection, defaults: *const schema.FeatureSetDefaults) bool {
-        return defaults.maximum_edition != null;
-    }
-
-    pub fn featureSetDefaultsMaximumEdition(_: Reflection, defaults: *const schema.FeatureSetDefaults) Error!schema.Edition {
-        return defaults.maximum_edition orelse error.MissingField;
-    }
-
-    pub fn featureSetEditionDefaultEdition(_: Reflection, entry: *const schema.FeatureSetEditionDefault) schema.Edition {
-        return entry.edition;
-    }
-
-    pub fn featureSetEditionDefaultHasOverridableFeatures(_: Reflection, entry: *const schema.FeatureSetEditionDefault) bool {
-        return entry.overridable_features != null;
-    }
-
-    pub fn featureSetEditionDefaultOverridableFeatures(_: Reflection, entry: *const schema.FeatureSetEditionDefault) Error!schema.FeatureSet {
-        return entry.overridable_features orelse error.MissingField;
-    }
-
-    pub fn featureSetEditionDefaultHasFixedFeatures(_: Reflection, entry: *const schema.FeatureSetEditionDefault) bool {
-        return entry.fixed_features != null;
-    }
-
-    pub fn featureSetEditionDefaultFixedFeatures(_: Reflection, entry: *const schema.FeatureSetEditionDefault) Error!schema.FeatureSet {
-        return entry.fixed_features orelse error.MissingField;
-    }
-
-    pub fn fileFieldPresence(_: Reflection, file_descriptor: *const schema.FileDescriptor) schema.FeatureSet.FieldPresence {
-        return file_descriptor.features.field_presence;
-    }
-
-    pub fn fileEnumType(_: Reflection, file_descriptor: *const schema.FileDescriptor) schema.FeatureSet.EnumType {
-        return file_descriptor.features.enum_type;
-    }
-
-    pub fn fileRepeatedFieldEncoding(_: Reflection, file_descriptor: *const schema.FileDescriptor) schema.FeatureSet.RepeatedFieldEncoding {
-        return file_descriptor.features.repeated_field_encoding;
-    }
-
-    pub fn fileUtf8Validation(_: Reflection, file_descriptor: *const schema.FileDescriptor) schema.FeatureSet.Utf8Validation {
-        return file_descriptor.features.utf8_validation;
-    }
-
-    pub fn fileMessageEncoding(_: Reflection, file_descriptor: *const schema.FileDescriptor) schema.FeatureSet.MessageEncoding {
-        return file_descriptor.features.message_encoding;
-    }
-
-    pub fn fileJsonFormat(_: Reflection, file_descriptor: *const schema.FileDescriptor) schema.FeatureSet.JsonFormat {
-        return file_descriptor.features.json_format;
-    }
-
-    pub fn fileOptimizeFor(_: Reflection, file_descriptor: *const schema.FileDescriptor) ?schema.FileOptimizeMode {
-        return file_descriptor.optimizeFor();
-    }
-
-    pub fn fileJavaPackage(_: Reflection, file_descriptor: *const schema.FileDescriptor) ?[]const u8 {
-        return schema.optionString(file_descriptor.options.items, "java_package");
-    }
-
-    pub fn fileJavaOuterClassname(_: Reflection, file_descriptor: *const schema.FileDescriptor) ?[]const u8 {
-        return schema.optionString(file_descriptor.options.items, "java_outer_classname");
-    }
-
-    pub fn fileGoPackage(_: Reflection, file_descriptor: *const schema.FileDescriptor) ?[]const u8 {
-        return schema.optionString(file_descriptor.options.items, "go_package");
-    }
-
-    pub fn fileJavaMultipleFiles(_: Reflection, file_descriptor: *const schema.FileDescriptor) bool {
-        return schema.optionBool(file_descriptor.options.items, "java_multiple_files") orelse false;
-    }
-
-    pub fn fileJavaStringCheckUtf8(_: Reflection, file_descriptor: *const schema.FileDescriptor) bool {
-        return schema.optionBool(file_descriptor.options.items, "java_string_check_utf8") orelse false;
-    }
-
-    pub fn fileJavaGenerateEqualsAndHash(_: Reflection, file_descriptor: *const schema.FileDescriptor) bool {
-        return schema.optionBool(file_descriptor.options.items, "java_generate_equals_and_hash") orelse false;
-    }
-
-    pub fn fileCcEnableArenas(_: Reflection, file_descriptor: *const schema.FileDescriptor) bool {
-        return schema.optionBool(file_descriptor.options.items, "cc_enable_arenas") orelse false;
-    }
-
-    pub fn fileObjcClassPrefix(_: Reflection, file_descriptor: *const schema.FileDescriptor) ?[]const u8 {
-        return schema.optionString(file_descriptor.options.items, "objc_class_prefix");
-    }
-
-    pub fn fileCsharpNamespace(_: Reflection, file_descriptor: *const schema.FileDescriptor) ?[]const u8 {
-        return schema.optionString(file_descriptor.options.items, "csharp_namespace");
-    }
-
-    pub fn fileSwiftPrefix(_: Reflection, file_descriptor: *const schema.FileDescriptor) ?[]const u8 {
-        return schema.optionString(file_descriptor.options.items, "swift_prefix");
-    }
-
-    pub fn filePhpClassPrefix(_: Reflection, file_descriptor: *const schema.FileDescriptor) ?[]const u8 {
-        return schema.optionString(file_descriptor.options.items, "php_class_prefix");
-    }
-
-    pub fn filePhpNamespace(_: Reflection, file_descriptor: *const schema.FileDescriptor) ?[]const u8 {
-        return schema.optionString(file_descriptor.options.items, "php_namespace");
-    }
-
-    pub fn filePhpMetadataNamespace(_: Reflection, file_descriptor: *const schema.FileDescriptor) ?[]const u8 {
-        return schema.optionString(file_descriptor.options.items, "php_metadata_namespace");
-    }
-
-    pub fn fileRubyPackage(_: Reflection, file_descriptor: *const schema.FileDescriptor) ?[]const u8 {
-        return schema.optionString(file_descriptor.options.items, "ruby_package");
-    }
-
-    pub fn fileCcGenericServices(_: Reflection, file_descriptor: *const schema.FileDescriptor) bool {
-        return schema.optionBool(file_descriptor.options.items, "cc_generic_services") orelse false;
-    }
-
-    pub fn fileJavaGenericServices(_: Reflection, file_descriptor: *const schema.FileDescriptor) bool {
-        return schema.optionBool(file_descriptor.options.items, "java_generic_services") orelse false;
-    }
-
-    pub fn filePyGenericServices(_: Reflection, file_descriptor: *const schema.FileDescriptor) bool {
-        return schema.optionBool(file_descriptor.options.items, "py_generic_services") orelse false;
-    }
-
-    pub fn fileEnforceNamingStyle(_: Reflection, file_descriptor: *const schema.FileDescriptor) schema.FeatureSet.EnforceNamingStyle {
-        return file_descriptor.features.enforce_naming_style;
-    }
-
-    pub fn fileDefaultSymbolVisibility(_: Reflection, file_descriptor: *const schema.FileDescriptor) schema.FeatureSet.DefaultSymbolVisibility {
-        return file_descriptor.features.default_symbol_visibility;
-    }
-
-    pub fn fileEnforceProtoLimits(_: Reflection, file_descriptor: *const schema.FileDescriptor) schema.FeatureSet.EnforceProtoLimits {
-        return file_descriptor.features.enforce_proto_limits;
-    }
-
-    pub fn fileOptions(_: Reflection, file_descriptor: *const schema.FileDescriptor) []const schema.FieldOption {
-        return file_descriptor.options.items;
-    }
-
-    pub fn fileIsPlaceholder(_: Reflection, _: *const schema.FileDescriptor) bool {
-        return false;
-    }
-
-    pub fn sourceLocation(_: Reflection, file_descriptor: *const schema.FileDescriptor, path: []const i32) Error!*const schema.SourceCodeInfo.Location {
-        return file_descriptor.source_code_info.location(path) orelse error.UnknownField;
-    }
-
-    pub fn sourceLocationExists(_: Reflection, file_descriptor: *const schema.FileDescriptor, path: []const i32) bool {
-        return file_descriptor.source_code_info.location(path) != null;
-    }
-
-    pub fn sourceLocationCount(_: Reflection, file_descriptor: *const schema.FileDescriptor) usize {
-        return file_descriptor.source_code_info.locations.items.len;
-    }
-
-    pub fn sourceLocationAt(_: Reflection, file_descriptor: *const schema.FileDescriptor, index: usize) Error!*const schema.SourceCodeInfo.Location {
-        if (index >= file_descriptor.source_code_info.locations.items.len) return error.UnknownField;
-        return &file_descriptor.source_code_info.locations.items[index];
-    }
-
-    pub fn sourceLocationIndex(_: Reflection, file_descriptor: *const schema.FileDescriptor, location: *const schema.SourceCodeInfo.Location) Error!usize {
-        for (file_descriptor.source_code_info.locations.items, 0..) |*candidate, index| {
-            if (candidate == location) return index;
-        }
-        return error.UnknownField;
-    }
-
-    pub fn sourceLocationPath(_: Reflection, location: *const schema.SourceCodeInfo.Location) []const i32 {
-        return location.path.items;
-    }
-
-    pub fn sourceLocationPathCount(_: Reflection, location: *const schema.SourceCodeInfo.Location) usize {
-        return location.path.items.len;
-    }
-
-    pub fn sourceLocationPathAt(_: Reflection, location: *const schema.SourceCodeInfo.Location, index: usize) Error!i32 {
-        if (index >= location.path.items.len) return error.UnknownField;
-        return location.path.items[index];
-    }
-
-    pub fn sourceLocationPathIndex(_: Reflection, location: *const schema.SourceCodeInfo.Location, value: i32) Error!usize {
-        for (location.path.items, 0..) |candidate, index| {
-            if (candidate == value) return index;
-        }
-        return error.UnknownField;
-    }
-
-    pub fn sourceLocationSpan(_: Reflection, location: *const schema.SourceCodeInfo.Location) []const i32 {
-        return location.span.items;
-    }
-
-    pub fn sourceLocationSpanCount(_: Reflection, location: *const schema.SourceCodeInfo.Location) usize {
-        return location.span.items.len;
-    }
-
-    pub fn sourceLocationSpanAt(_: Reflection, location: *const schema.SourceCodeInfo.Location, index: usize) Error!i32 {
-        if (index >= location.span.items.len) return error.UnknownField;
-        return location.span.items[index];
-    }
-
-    pub fn sourceLocationSpanIndex(_: Reflection, location: *const schema.SourceCodeInfo.Location, value: i32) Error!usize {
-        for (location.span.items, 0..) |candidate, index| {
-            if (candidate == value) return index;
-        }
-        return error.UnknownField;
-    }
-
-    pub fn sourceLocationStartLine(_: Reflection, location: *const schema.SourceCodeInfo.Location) Error!i32 {
-        if (location.span.items.len < 3) return error.UnknownField;
-        return location.span.items[0];
-    }
-
-    pub fn sourceLocationStartColumn(_: Reflection, location: *const schema.SourceCodeInfo.Location) Error!i32 {
-        if (location.span.items.len < 3) return error.UnknownField;
-        return location.span.items[1];
-    }
-
-    pub fn sourceLocationEndLine(_: Reflection, location: *const schema.SourceCodeInfo.Location) Error!i32 {
-        if (location.span.items.len < 3) return error.UnknownField;
-        return if (location.span.items.len == 3) location.span.items[0] else location.span.items[2];
-    }
-
-    pub fn sourceLocationEndColumn(_: Reflection, location: *const schema.SourceCodeInfo.Location) Error!i32 {
-        if (location.span.items.len < 3) return error.UnknownField;
-        return if (location.span.items.len == 3) location.span.items[2] else location.span.items[3];
-    }
-
-    pub fn sourceLocationHasLeadingComments(_: Reflection, location: *const schema.SourceCodeInfo.Location) bool {
-        return location.leading_comments != null;
-    }
-
-    pub fn sourceLocationLeadingComments(_: Reflection, location: *const schema.SourceCodeInfo.Location) ?[]const u8 {
-        return location.leading_comments;
-    }
-
-    pub fn sourceLocationHasTrailingComments(_: Reflection, location: *const schema.SourceCodeInfo.Location) bool {
-        return location.trailing_comments != null;
-    }
-
-    pub fn sourceLocationTrailingComments(_: Reflection, location: *const schema.SourceCodeInfo.Location) ?[]const u8 {
-        return location.trailing_comments;
-    }
-
-    pub fn sourceLocationLeadingDetachedCommentCount(_: Reflection, location: *const schema.SourceCodeInfo.Location) usize {
-        return location.leading_detached_comments.items.len;
-    }
-
-    pub fn sourceLocationLeadingDetachedCommentAt(_: Reflection, location: *const schema.SourceCodeInfo.Location, index: usize) Error![]const u8 {
-        if (index >= location.leading_detached_comments.items.len) return error.UnknownField;
-        return location.leading_detached_comments.items[index];
-    }
-
-    pub fn sourceLocationLeadingDetachedCommentIndex(_: Reflection, location: *const schema.SourceCodeInfo.Location, comment: []const u8) Error!usize {
-        for (location.leading_detached_comments.items, 0..) |candidate, index| {
-            if (std.mem.eql(u8, candidate, comment)) return index;
-        }
-        return error.UnknownField;
-    }
-
-    pub fn generatedAnnotation(_: Reflection, generated_code_info: *const schema.GeneratedCodeInfo, path: []const i32) Error!*const schema.GeneratedCodeInfo.Annotation {
-        return generated_code_info.annotation(path) orelse error.UnknownField;
-    }
-
-    pub fn generatedAnnotationExists(_: Reflection, generated_code_info: *const schema.GeneratedCodeInfo, path: []const i32) bool {
-        return generated_code_info.annotation(path) != null;
-    }
-
-    pub fn generatedAnnotationCount(_: Reflection, generated_code_info: *const schema.GeneratedCodeInfo) usize {
-        return generated_code_info.annotations.items.len;
-    }
-
-    pub fn generatedAnnotationAt(_: Reflection, generated_code_info: *const schema.GeneratedCodeInfo, index: usize) Error!*const schema.GeneratedCodeInfo.Annotation {
-        if (index >= generated_code_info.annotations.items.len) return error.UnknownField;
-        return &generated_code_info.annotations.items[index];
-    }
-
-    pub fn generatedAnnotationIndex(_: Reflection, generated_code_info: *const schema.GeneratedCodeInfo, annotation: *const schema.GeneratedCodeInfo.Annotation) Error!usize {
-        for (generated_code_info.annotations.items, 0..) |*candidate, index| {
-            if (candidate == annotation) return index;
-        }
-        return error.UnknownField;
-    }
-
-    pub fn generatedAnnotationPath(_: Reflection, annotation: *const schema.GeneratedCodeInfo.Annotation) []const i32 {
-        return annotation.path.items;
-    }
-
-    pub fn generatedAnnotationPathCount(_: Reflection, annotation: *const schema.GeneratedCodeInfo.Annotation) usize {
-        return annotation.path.items.len;
-    }
-
-    pub fn generatedAnnotationPathAt(_: Reflection, annotation: *const schema.GeneratedCodeInfo.Annotation, index: usize) Error!i32 {
-        if (index >= annotation.path.items.len) return error.UnknownField;
-        return annotation.path.items[index];
-    }
-
-    pub fn generatedAnnotationPathIndex(_: Reflection, annotation: *const schema.GeneratedCodeInfo.Annotation, value: i32) Error!usize {
-        for (annotation.path.items, 0..) |candidate, index| {
-            if (candidate == value) return index;
-        }
-        return error.UnknownField;
-    }
-
-    pub fn generatedAnnotationHasSourceFile(_: Reflection, annotation: *const schema.GeneratedCodeInfo.Annotation) bool {
-        return annotation.source_file != null;
-    }
-
-    pub fn generatedAnnotationSourceFile(_: Reflection, annotation: *const schema.GeneratedCodeInfo.Annotation) Error![]const u8 {
-        return annotation.source_file orelse error.MissingField;
-    }
-
-    pub fn generatedAnnotationHasBegin(_: Reflection, annotation: *const schema.GeneratedCodeInfo.Annotation) bool {
-        return annotation.begin != null;
-    }
-
-    pub fn generatedAnnotationBegin(_: Reflection, annotation: *const schema.GeneratedCodeInfo.Annotation) Error!i32 {
-        return annotation.begin orelse error.MissingField;
-    }
-
-    pub fn generatedAnnotationHasEnd(_: Reflection, annotation: *const schema.GeneratedCodeInfo.Annotation) bool {
-        return annotation.end != null;
-    }
-
-    pub fn generatedAnnotationEnd(_: Reflection, annotation: *const schema.GeneratedCodeInfo.Annotation) Error!i32 {
-        return annotation.end orelse error.MissingField;
-    }
-
-    pub fn generatedAnnotationHasSemantic(_: Reflection, annotation: *const schema.GeneratedCodeInfo.Annotation) bool {
-        return annotation.semantic != null;
-    }
-
-    pub fn generatedAnnotationSemantic(_: Reflection, annotation: *const schema.GeneratedCodeInfo.Annotation) Error!schema.GeneratedCodeInfo.Semantic {
-        return annotation.semantic orelse error.MissingField;
-    }
-
-    pub fn fileImport(_: Reflection, file_descriptor: *const schema.FileDescriptor, path: []const u8) Error!schema.Import {
-        return file_descriptor.findImport(path) orelse error.UnknownFile;
-    }
-
-    pub fn importPath(_: Reflection, import: schema.Import) []const u8 {
-        return import.path;
-    }
-
-    pub fn importKind(_: Reflection, import: schema.Import) schema.Import.Kind {
-        return import.kind;
-    }
-
-    pub fn importIsPublic(_: Reflection, import: schema.Import) bool {
-        return import.kind == .public;
-    }
-
-    pub fn importIsWeak(_: Reflection, import: schema.Import) bool {
-        return import.kind == .weak;
-    }
-
-    pub fn importIsOption(_: Reflection, import: schema.Import) bool {
-        return import.kind == .option;
-    }
-
-    pub fn fileHasMissingWeakImport(_: Reflection, file_descriptor: *const schema.FileDescriptor, path: []const u8) bool {
-        return file_descriptor.hasMissingWeakImport(path);
-    }
-
-    pub fn fileMissingWeakImportCount(_: Reflection, file_descriptor: *const schema.FileDescriptor) usize {
-        return file_descriptor.missing_weak_imports.items.len;
-    }
-
-    pub fn fileMissingWeakImportAt(_: Reflection, file_descriptor: *const schema.FileDescriptor, index: usize) Error![]const u8 {
-        if (index >= file_descriptor.missing_weak_imports.items.len) return error.UnknownFile;
-        return file_descriptor.missing_weak_imports.items[index];
-    }
-
-    pub fn fileMissingWeakImportIndex(_: Reflection, file_descriptor: *const schema.FileDescriptor, path: []const u8) Error!usize {
-        for (file_descriptor.missing_weak_imports.items, 0..) |missing, index| {
-            if (std.mem.eql(u8, missing, path)) return index;
-        }
-        return error.UnknownFile;
-    }
-
-    pub fn fileImportCount(_: Reflection, file_descriptor: *const schema.FileDescriptor) usize {
-        return file_descriptor.importCount();
-    }
-
-    pub fn fileImportAt(_: Reflection, file_descriptor: *const schema.FileDescriptor, index: usize) Error!schema.Import {
-        return file_descriptor.importAt(index) orelse error.UnknownFile;
-    }
-
-    pub fn fileImportIndex(_: Reflection, file_descriptor: *const schema.FileDescriptor, path: []const u8) Error!usize {
-        for (file_descriptor.imports.items, 0..) |import, index| {
-            if (std.mem.eql(u8, import.path, path)) return index;
-        }
-        return error.UnknownFile;
-    }
-
-    pub fn fileDependencyCount(_: Reflection, file_descriptor: *const schema.FileDescriptor) usize {
-        return file_descriptor.imports.items.len;
-    }
-
-    pub fn fileDependency(self: Reflection, file_descriptor: *const schema.FileDescriptor, index: usize) Error!*const schema.FileDescriptor {
-        if (index >= file_descriptor.imports.items.len) return error.UnknownFile;
-        return try self.file(file_descriptor.imports.items[index].path);
-    }
-
-    pub fn fileDependencyIndex(self: Reflection, file_descriptor: *const schema.FileDescriptor, dependency: *const schema.FileDescriptor) Error!usize {
-        for (file_descriptor.imports.items, 0..) |import, index| {
-            const imported = self.registry.findFile(import.path) orelse continue;
-            if (registry_mod.sameFile(imported, dependency)) return index;
-        }
-        return error.UnknownFile;
-    }
-
-    pub fn filePublicDependencyCount(_: Reflection, file_descriptor: *const schema.FileDescriptor) usize {
-        return importKindCount(file_descriptor, .public);
-    }
-
-    pub fn filePublicDependency(self: Reflection, file_descriptor: *const schema.FileDescriptor, index: usize) Error!*const schema.FileDescriptor {
-        const import = importOfKindAt(file_descriptor, .public, index) orelse return error.UnknownFile;
-        return try self.file(import.path);
-    }
-
-    pub fn filePublicDependencyIndex(self: Reflection, file_descriptor: *const schema.FileDescriptor, dependency: *const schema.FileDescriptor) Error!usize {
-        return self.fileDependencyIndexOfKind(file_descriptor, .public, dependency) orelse error.UnknownFile;
-    }
-
-    pub fn fileWeakDependencyCount(_: Reflection, file_descriptor: *const schema.FileDescriptor) usize {
-        return importKindCount(file_descriptor, .weak);
-    }
-
-    pub fn fileWeakDependency(self: Reflection, file_descriptor: *const schema.FileDescriptor, index: usize) Error!*const schema.FileDescriptor {
-        const import = importOfKindAt(file_descriptor, .weak, index) orelse return error.UnknownFile;
-        return try self.file(import.path);
-    }
-
-    pub fn fileWeakDependencyIndex(self: Reflection, file_descriptor: *const schema.FileDescriptor, dependency: *const schema.FileDescriptor) Error!usize {
-        return self.fileDependencyIndexOfKind(file_descriptor, .weak, dependency) orelse error.UnknownFile;
-    }
-
-    pub fn fileOptionDependencyCount(_: Reflection, file_descriptor: *const schema.FileDescriptor) usize {
-        return importKindCount(file_descriptor, .option);
-    }
-
-    pub fn fileOptionDependency(self: Reflection, file_descriptor: *const schema.FileDescriptor, index: usize) Error!*const schema.FileDescriptor {
-        const import = importOfKindAt(file_descriptor, .option, index) orelse return error.UnknownFile;
-        return try self.file(import.path);
-    }
-
-    pub fn fileOptionDependencyIndex(self: Reflection, file_descriptor: *const schema.FileDescriptor, dependency: *const schema.FileDescriptor) Error!usize {
-        return self.fileDependencyIndexOfKind(file_descriptor, .option, dependency) orelse error.UnknownFile;
-    }
-
-    fn fileDependencyIndexOfKind(self: Reflection, file_descriptor: *const schema.FileDescriptor, kind: schema.Import.Kind, dependency: *const schema.FileDescriptor) ?usize {
-        var seen: usize = 0;
-        for (file_descriptor.imports.items) |import| {
-            if (import.kind != kind) continue;
-            const imported = self.registry.findFile(import.path) orelse {
-                seen += 1;
-                continue;
-            };
-            if (registry_mod.sameFile(imported, dependency)) return seen;
-            seen += 1;
-        }
-        return null;
-    }
-
-    pub fn fileMessageCount(_: Reflection, file_descriptor: *const schema.FileDescriptor) usize {
-        return file_descriptor.messageCount();
-    }
-
-    pub fn fileMessageAt(_: Reflection, file_descriptor: *const schema.FileDescriptor, index: usize) Error!*const schema.MessageDescriptor {
-        return file_descriptor.messageAt(index) orelse error.UnknownMessage;
-    }
-
-    pub fn fileMessage(_: Reflection, file_descriptor: *const schema.FileDescriptor, name: []const u8) Error!*const schema.MessageDescriptor {
-        return file_descriptor.findMessage(name) orelse error.UnknownMessage;
-    }
-
-    pub fn fileMessageIndex(_: Reflection, file_descriptor: *const schema.FileDescriptor, descriptor: *const schema.MessageDescriptor) Error!usize {
-        for (file_descriptor.messages.items, 0..) |*candidate, index| {
-            if (candidate == descriptor) return index;
-        }
-        return error.UnknownMessage;
-    }
-
-    pub fn fileMessageDeep(_: Reflection, file_descriptor: *const schema.FileDescriptor, name: []const u8) Error!*const schema.MessageDescriptor {
-        return file_descriptor.findMessageDeep(name) orelse error.UnknownMessage;
-    }
-
-    pub fn fileEnumCount(_: Reflection, file_descriptor: *const schema.FileDescriptor) usize {
-        return file_descriptor.enumCount();
-    }
-
-    pub fn fileEnumAt(_: Reflection, file_descriptor: *const schema.FileDescriptor, index: usize) Error!*const schema.EnumDescriptor {
-        return file_descriptor.enumAt(index) orelse error.UnknownEnum;
-    }
-
-    pub fn fileEnum(_: Reflection, file_descriptor: *const schema.FileDescriptor, name: []const u8) Error!*const schema.EnumDescriptor {
-        return file_descriptor.findEnum(name) orelse error.UnknownEnum;
-    }
-
-    pub fn fileEnumIndex(_: Reflection, file_descriptor: *const schema.FileDescriptor, descriptor: *const schema.EnumDescriptor) Error!usize {
-        for (file_descriptor.enums.items, 0..) |*candidate, index| {
-            if (candidate == descriptor) return index;
-        }
-        return error.UnknownEnum;
-    }
-
-    pub fn fileEnumValue(_: Reflection, file_descriptor: *const schema.FileDescriptor, name: []const u8) Error!*const schema.EnumValueDescriptor {
-        return file_descriptor.findEnumValue(name) orelse error.UnknownEnum;
-    }
-
-    pub fn fileEnumDeep(_: Reflection, file_descriptor: *const schema.FileDescriptor, name: []const u8) Error!*const schema.EnumDescriptor {
-        return file_descriptor.findEnumDeep(name) orelse error.UnknownEnum;
-    }
-
-    pub fn fileServiceCount(_: Reflection, file_descriptor: *const schema.FileDescriptor) usize {
-        return file_descriptor.serviceCount();
-    }
-
-    pub fn fileServiceAt(_: Reflection, file_descriptor: *const schema.FileDescriptor, index: usize) Error!*const schema.ServiceDescriptor {
-        return file_descriptor.serviceAt(index) orelse error.UnknownService;
-    }
-
-    pub fn fileServiceIndex(_: Reflection, file_descriptor: *const schema.FileDescriptor, descriptor: *const schema.ServiceDescriptor) Error!usize {
-        for (file_descriptor.services.items, 0..) |*candidate, index| {
-            if (candidate == descriptor) return index;
-        }
-        return error.UnknownService;
-    }
-
-    pub fn fileExtensionCount(_: Reflection, file_descriptor: *const schema.FileDescriptor) usize {
-        return file_descriptor.extensionCount();
-    }
-
-    pub fn fileExtensionAt(_: Reflection, file_descriptor: *const schema.FileDescriptor, index: usize) Error!*const schema.FieldDescriptor {
-        return file_descriptor.extensionAt(index) orelse error.UnknownField;
-    }
-
-    pub fn fileExtension(_: Reflection, file_descriptor: *const schema.FileDescriptor, name: []const u8) Error!*const schema.FieldDescriptor {
-        return file_descriptor.findExtension(name) orelse error.UnknownField;
-    }
-
-    pub fn fileExtensionByLowercaseName(_: Reflection, file_descriptor: *const schema.FileDescriptor, lowercase_name: []const u8) Error!*const schema.FieldDescriptor {
-        return file_descriptor.findExtensionByLowercaseName(lowercase_name) orelse error.UnknownField;
-    }
-
-    pub fn fileExtensionByCamelcaseName(_: Reflection, file_descriptor: *const schema.FileDescriptor, camelcase_name: []const u8) Error!*const schema.FieldDescriptor {
-        return file_descriptor.findExtensionByCamelcaseName(camelcase_name) orelse error.UnknownField;
-    }
-
-    pub fn fileExtensionIndex(_: Reflection, file_descriptor: *const schema.FileDescriptor, field: *const schema.FieldDescriptor) Error!usize {
-        for (file_descriptor.extensions.items, 0..) |*candidate, index| {
-            if (candidate == field) return index;
-        }
-        return error.UnknownField;
-    }
-
-    pub fn fileCanSee(self: Reflection, from: *const schema.FileDescriptor, to: *const schema.FileDescriptor) bool {
-        return self.registry.fileCanSee(from, to);
-    }
-
-    pub fn fileContainingSymbol(self: Reflection, symbol_name: []const u8) Error!*const schema.FileDescriptor {
-        return self.registry.findFileContainingSymbol(symbol_name) orelse error.UnknownFile;
-    }
-
-    pub fn importChain(self: Reflection, from: *const schema.FileDescriptor, to: *const schema.FileDescriptor) ?registry_mod.ImportChain {
-        return self.registry.importChain(from, to);
-    }
-
-    pub fn importChainByPath(self: Reflection, from_path: []const u8, to_path: []const u8) Error!?registry_mod.ImportChain {
-        return self.importChain(try self.file(from_path), try self.file(to_path));
-    }
-
-    pub fn importChainLength(_: Reflection, chain: registry_mod.ImportChain) usize {
-        return chain.len;
-    }
-
-    pub fn importChainPathAt(_: Reflection, chain: registry_mod.ImportChain, index: usize) Error![]const u8 {
-        if (index >= chain.len) return error.UnknownFile;
-        return chain.paths[index];
-    }
-
-    pub fn importChainPathIndex(_: Reflection, chain: registry_mod.ImportChain, path: []const u8) Error!usize {
-        for (chain.slice(), 0..) |candidate, index| {
-            if (std.mem.eql(u8, candidate, path)) return index;
-        }
-        return error.UnknownFile;
-    }
-
-    pub fn importChainPaths(_: Reflection, chain: registry_mod.ImportChain) []const []const u8 {
-        return chain.slice();
-    }
-
-    pub fn message(self: Reflection, name: []const u8) Error!*const schema.MessageDescriptor {
-        return self.registry.findMessage(name, null) orelse error.UnknownMessage;
-    }
-
-    pub fn messageName(_: Reflection, descriptor: *const schema.MessageDescriptor) []const u8 {
-        return descriptor.name;
-    }
-
-    pub fn messageIsDeprecated(_: Reflection, descriptor: *const schema.MessageDescriptor) bool {
-        return schema.optionBool(descriptor.options.items, "deprecated") orelse false;
-    }
-
-    pub fn messageIsPlaceholder(_: Reflection, _: *const schema.MessageDescriptor) bool {
-        return false;
-    }
-
-    pub fn messageNoStandardDescriptorAccessor(_: Reflection, descriptor: *const schema.MessageDescriptor) bool {
-        return descriptor.noStandardDescriptorAccessor();
-    }
-
-    pub fn messageDeprecatedLegacyJsonFieldConflicts(_: Reflection, descriptor: *const schema.MessageDescriptor) bool {
-        return descriptor.deprecatedLegacyJsonFieldConflicts();
-    }
-
-    pub fn messageIsMapEntry(_: Reflection, descriptor: *const schema.MessageDescriptor) bool {
-        return descriptor.isMapEntry();
-    }
-
-    pub fn messageIsMessageSetWireFormat(_: Reflection, descriptor: *const schema.MessageDescriptor) bool {
-        return descriptor.messageSetWireFormat();
-    }
-
-    pub fn messageOptions(_: Reflection, descriptor: *const schema.MessageDescriptor) []const schema.FieldOption {
-        return descriptor.options.items;
-    }
-
-    pub fn messageHasExplicitFeatures(_: Reflection, descriptor: *const schema.MessageDescriptor) bool {
-        return descriptor.features != null;
-    }
-
-    pub fn messageExplicitFeatures(_: Reflection, descriptor: *const schema.MessageDescriptor) Error!schema.FeatureSet {
-        return descriptor.features orelse error.MissingField;
-    }
-
-    pub fn messageFullName(self: Reflection, descriptor: *const schema.MessageDescriptor) Error![]u8 {
-        const owner_file = try self.fileOfMessage(descriptor);
-        return try messageFullNameInFileAlloc(self.allocator, owner_file, descriptor) orelse error.UnknownMessage;
-    }
-
-    pub fn messageWellKnownType(self: Reflection, descriptor: *const schema.MessageDescriptor) Error!schema.WellKnownType {
-        const full_name = try self.messageFullName(descriptor);
-        defer self.allocator.free(full_name);
-        return schema.wellKnownTypeFromFullName(full_name);
-    }
-
-    pub fn messageIsWellKnownType(self: Reflection, descriptor: *const schema.MessageDescriptor) Error!bool {
-        return (try self.messageWellKnownType(descriptor)) != .unspecified;
-    }
-
-    pub fn messageIndex(self: Reflection, descriptor: *const schema.MessageDescriptor) Error!usize {
-        const owner_file = try self.fileOfMessage(descriptor);
-        if (containingMessageForMessage(owner_file, descriptor)) |parent| {
-            for (parent.messages.items, 0..) |*candidate, index| {
-                if (candidate == descriptor) return index;
-            }
-        } else {
-            for (owner_file.messages.items, 0..) |*candidate, index| {
-                if (candidate == descriptor) return index;
-            }
-        }
-        return error.UnknownMessage;
-    }
-
-    pub fn messageContainingType(self: Reflection, descriptor: *const schema.MessageDescriptor) Error!?*const schema.MessageDescriptor {
-        const owner_file = try self.fileOfMessage(descriptor);
-        return containingMessageForMessage(owner_file, descriptor);
-    }
-
-    pub fn fileOfMessage(self: Reflection, descriptor: *const schema.MessageDescriptor) Error!*const schema.FileDescriptor {
-        return self.registry.fileContainingMessage(descriptor) orelse error.UnknownMessage;
-    }
-
-    pub fn messageContainingFile(self: Reflection, descriptor: *const schema.MessageDescriptor) Error!*const schema.FileDescriptor {
-        return try self.fileOfMessage(descriptor);
-    }
-
-    pub fn messageFieldCount(_: Reflection, descriptor: *const schema.MessageDescriptor) usize {
-        return descriptor.fieldCount();
-    }
-
-    pub fn messageFieldAt(_: Reflection, descriptor: *const schema.MessageDescriptor, index: usize) Error!*const schema.FieldDescriptor {
-        return descriptor.fieldAt(index) orelse error.UnknownField;
-    }
-
-    pub fn fieldIndex(_: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!usize {
-        for (descriptor.fields.items, 0..) |*candidate, index| {
-            if (candidate == field) return index;
-        }
-        return error.UnknownField;
-    }
-
-    pub fn messageFieldIndex(self: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!usize {
-        return try self.fieldIndex(descriptor, field);
-    }
-
-    pub fn messageExtensionCount(_: Reflection, descriptor: *const schema.MessageDescriptor) usize {
-        return descriptor.extensionCount();
-    }
-
-    pub fn messageExtensionAt(_: Reflection, descriptor: *const schema.MessageDescriptor, index: usize) Error!*const schema.FieldDescriptor {
-        return descriptor.extensionAt(index) orelse error.UnknownField;
-    }
-
-    pub fn messageExtension(_: Reflection, descriptor: *const schema.MessageDescriptor, name: []const u8) Error!*const schema.FieldDescriptor {
-        return descriptor.findExtension(name) orelse error.UnknownField;
-    }
-
-    pub fn messageExtensionByLowercaseName(_: Reflection, descriptor: *const schema.MessageDescriptor, lowercase_name: []const u8) Error!*const schema.FieldDescriptor {
-        return descriptor.findExtensionByLowercaseName(lowercase_name) orelse error.UnknownField;
-    }
-
-    pub fn messageExtensionByCamelcaseName(_: Reflection, descriptor: *const schema.MessageDescriptor, camelcase_name: []const u8) Error!*const schema.FieldDescriptor {
-        return descriptor.findExtensionByCamelcaseName(camelcase_name) orelse error.UnknownField;
-    }
-
-    pub fn messageExtensionIndex(_: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!usize {
-        for (descriptor.extensions.items, 0..) |*candidate, index| {
-            if (candidate == field) return index;
-        }
-        return error.UnknownField;
-    }
-
-    pub fn messageOneofCount(_: Reflection, descriptor: *const schema.MessageDescriptor) usize {
-        return descriptor.oneofCount();
-    }
-
-    pub fn messageRealOneofCount(_: Reflection, descriptor: *const schema.MessageDescriptor) usize {
-        return descriptor.realOneofCount();
-    }
-
-    pub fn messageOneofAt(_: Reflection, descriptor: *const schema.MessageDescriptor, index: usize) Error!*const schema.OneofDescriptor {
-        return descriptor.oneofAt(index) orelse error.UnknownField;
-    }
-
-    pub fn messageRealOneofAt(_: Reflection, descriptor: *const schema.MessageDescriptor, index: usize) Error!*const schema.OneofDescriptor {
-        return descriptor.realOneofAt(index) orelse error.UnknownField;
-    }
-
-    pub fn oneofIndex(_: Reflection, descriptor: *const schema.MessageDescriptor, oneof: *const schema.OneofDescriptor) Error!usize {
-        for (descriptor.oneofs.items, 0..) |*candidate, index| {
-            if (candidate == oneof) return index;
-        }
-        return error.UnknownField;
-    }
-
-    pub fn messageOneofIndex(self: Reflection, descriptor: *const schema.MessageDescriptor, oneof: *const schema.OneofDescriptor) Error!usize {
-        return try self.oneofIndex(descriptor, oneof);
-    }
-
-    pub fn realOneofIndex(_: Reflection, descriptor: *const schema.MessageDescriptor, oneof: *const schema.OneofDescriptor) Error!usize {
-        var seen: usize = 0;
-        for (descriptor.oneofs.items) |*candidate| {
-            if (descriptor.oneofIsSynthetic(candidate)) continue;
-            if (candidate == oneof) return seen;
-            seen += 1;
-        }
-        return error.UnknownField;
-    }
-
-    pub fn messageRealOneofIndex(self: Reflection, descriptor: *const schema.MessageDescriptor, oneof: *const schema.OneofDescriptor) Error!usize {
-        return try self.realOneofIndex(descriptor, oneof);
-    }
-
-    pub fn messageNestedMessageCount(_: Reflection, descriptor: *const schema.MessageDescriptor) usize {
-        return descriptor.nestedMessageCount();
-    }
-
-    pub fn messageNestedMessageAt(_: Reflection, descriptor: *const schema.MessageDescriptor, index: usize) Error!*const schema.MessageDescriptor {
-        return descriptor.nestedMessageAt(index) orelse error.UnknownMessage;
-    }
-
-    pub fn messageNestedMessage(_: Reflection, descriptor: *const schema.MessageDescriptor, name: []const u8) Error!*const schema.MessageDescriptor {
-        return descriptor.findMessage(name) orelse error.UnknownMessage;
-    }
-
-    pub fn messageNestedMessageIndex(_: Reflection, descriptor: *const schema.MessageDescriptor, nested: *const schema.MessageDescriptor) Error!usize {
-        for (descriptor.messages.items, 0..) |*candidate, index| {
-            if (candidate == nested) return index;
-        }
-        return error.UnknownMessage;
-    }
-
-    pub fn messageNestedMessageDeep(_: Reflection, descriptor: *const schema.MessageDescriptor, name: []const u8) Error!*const schema.MessageDescriptor {
-        return descriptor.findMessageDeep(name) orelse error.UnknownMessage;
-    }
-
-    pub fn messageNestedEnumCount(_: Reflection, descriptor: *const schema.MessageDescriptor) usize {
-        return descriptor.nestedEnumCount();
-    }
-
-    pub fn messageNestedEnumAt(_: Reflection, descriptor: *const schema.MessageDescriptor, index: usize) Error!*const schema.EnumDescriptor {
-        return descriptor.nestedEnumAt(index) orelse error.UnknownEnum;
-    }
-
-    pub fn messageNestedEnum(_: Reflection, descriptor: *const schema.MessageDescriptor, name: []const u8) Error!*const schema.EnumDescriptor {
-        return descriptor.findEnum(name) orelse error.UnknownEnum;
-    }
-
-    pub fn messageNestedEnumIndex(_: Reflection, descriptor: *const schema.MessageDescriptor, nested: *const schema.EnumDescriptor) Error!usize {
-        for (descriptor.enums.items, 0..) |*candidate, index| {
-            if (candidate == nested) return index;
-        }
-        return error.UnknownEnum;
-    }
-
-    pub fn messageNestedEnumValue(_: Reflection, descriptor: *const schema.MessageDescriptor, name: []const u8) Error!*const schema.EnumValueDescriptor {
-        return descriptor.findEnumValue(name) orelse error.UnknownEnum;
-    }
-
-    pub fn messageNestedEnumDeep(_: Reflection, descriptor: *const schema.MessageDescriptor, name: []const u8) Error!*const schema.EnumDescriptor {
-        return descriptor.findEnumDeep(name) orelse error.UnknownEnum;
-    }
-
-    pub fn enumeration(self: Reflection, name: []const u8) Error!*const schema.EnumDescriptor {
-        return self.registry.findEnum(name, null) orelse error.UnknownEnum;
-    }
-
-    pub fn enumName(_: Reflection, descriptor: *const schema.EnumDescriptor) []const u8 {
-        return descriptor.name;
-    }
-
-    pub fn enumIsDeprecated(_: Reflection, descriptor: *const schema.EnumDescriptor) bool {
-        return schema.optionBool(descriptor.options.items, "deprecated") orelse false;
-    }
-
-    pub fn enumIsPlaceholder(_: Reflection, _: *const schema.EnumDescriptor) bool {
-        return false;
-    }
-
-    pub fn enumDeprecatedLegacyJsonFieldConflicts(_: Reflection, descriptor: *const schema.EnumDescriptor) bool {
-        return descriptor.deprecatedLegacyJsonFieldConflicts();
-    }
-
-    pub fn enumOptions(_: Reflection, descriptor: *const schema.EnumDescriptor) []const schema.FieldOption {
-        return descriptor.options.items;
-    }
-
-    pub fn enumHasExplicitFeatures(_: Reflection, descriptor: *const schema.EnumDescriptor) bool {
-        return descriptor.features != null;
-    }
-
-    pub fn enumExplicitFeatures(_: Reflection, descriptor: *const schema.EnumDescriptor) Error!schema.FeatureSet {
-        return descriptor.features orelse error.MissingField;
-    }
-
-    pub fn enumFullName(self: Reflection, descriptor: *const schema.EnumDescriptor) Error![]u8 {
-        const owner_file = try self.fileOfEnum(descriptor);
-        return try enumFullNameInFileAlloc(self.allocator, owner_file, descriptor) orelse error.UnknownEnum;
-    }
-
-    pub fn enumIndex(self: Reflection, descriptor: *const schema.EnumDescriptor) Error!usize {
-        const owner_file = try self.fileOfEnum(descriptor);
-        if (containingMessageForEnum(owner_file, descriptor)) |parent| {
-            for (parent.enums.items, 0..) |*candidate, index| {
-                if (candidate == descriptor) return index;
-            }
-        } else {
-            for (owner_file.enums.items, 0..) |*candidate, index| {
-                if (candidate == descriptor) return index;
-            }
-        }
-        return error.UnknownEnum;
-    }
-
-    pub fn enumContainingType(self: Reflection, descriptor: *const schema.EnumDescriptor) Error!?*const schema.MessageDescriptor {
-        const owner_file = try self.fileOfEnum(descriptor);
-        return containingMessageForEnum(owner_file, descriptor);
-    }
-
-    pub fn fileOfEnum(self: Reflection, descriptor: *const schema.EnumDescriptor) Error!*const schema.FileDescriptor {
-        return self.registry.fileContainingEnum(descriptor) orelse error.UnknownEnum;
-    }
-
-    pub fn enumContainingFile(self: Reflection, descriptor: *const schema.EnumDescriptor) Error!*const schema.FileDescriptor {
-        return try self.fileOfEnum(descriptor);
-    }
-
-    pub fn enumValueName(_: Reflection, descriptor: *const schema.EnumValueDescriptor) []const u8 {
-        return descriptor.name;
-    }
-
-    pub fn enumValueNumber(_: Reflection, descriptor: *const schema.EnumValueDescriptor) i32 {
-        return descriptor.number;
-    }
-
-    pub fn enumValueIsDeprecated(_: Reflection, descriptor: *const schema.EnumValueDescriptor) bool {
-        return schema.optionBool(descriptor.options.items, "deprecated") orelse false;
-    }
-
-    pub fn enumValueIsDebugRedacted(_: Reflection, descriptor: *const schema.EnumValueDescriptor) bool {
-        return descriptor.isDebugRedacted();
-    }
-
-    pub fn enumValueOptions(_: Reflection, descriptor: *const schema.EnumValueDescriptor) []const schema.FieldOption {
-        return descriptor.options.items;
-    }
-
-    pub fn enumValueHasFeatureSupport(_: Reflection, descriptor: *const schema.EnumValueDescriptor) bool {
-        return descriptor.feature_support != null;
-    }
-
-    pub fn enumValueFeatureSupport(_: Reflection, descriptor: *const schema.EnumValueDescriptor) Error!schema.FeatureSupport {
-        return descriptor.feature_support orelse error.MissingField;
-    }
-
-    pub fn featureSupportHasEditionIntroduced(_: Reflection, support: schema.FeatureSupport) bool {
-        return support.edition_introduced != null;
-    }
-
-    pub fn featureSupportEditionIntroduced(_: Reflection, support: schema.FeatureSupport) Error!schema.Edition {
-        return support.edition_introduced orelse error.MissingField;
-    }
-
-    pub fn featureSupportHasEditionDeprecated(_: Reflection, support: schema.FeatureSupport) bool {
-        return support.edition_deprecated != null;
-    }
-
-    pub fn featureSupportEditionDeprecated(_: Reflection, support: schema.FeatureSupport) Error!schema.Edition {
-        return support.edition_deprecated orelse error.MissingField;
-    }
-
-    pub fn featureSupportHasDeprecationWarning(_: Reflection, support: schema.FeatureSupport) bool {
-        return support.deprecation_warning.len != 0;
-    }
-
-    pub fn featureSupportDeprecationWarning(_: Reflection, support: schema.FeatureSupport) []const u8 {
-        return support.deprecation_warning;
-    }
-
-    pub fn featureSupportHasEditionRemoved(_: Reflection, support: schema.FeatureSupport) bool {
-        return support.edition_removed != null;
-    }
-
-    pub fn featureSupportEditionRemoved(_: Reflection, support: schema.FeatureSupport) Error!schema.Edition {
-        return support.edition_removed orelse error.MissingField;
-    }
-
-    pub fn featureSupportHasRemovalError(_: Reflection, support: schema.FeatureSupport) bool {
-        return support.removal_error.len != 0;
-    }
-
-    pub fn featureSupportRemovalError(_: Reflection, support: schema.FeatureSupport) []const u8 {
-        return support.removal_error;
-    }
-
-    pub fn enumValueHasExplicitFeatures(_: Reflection, descriptor: *const schema.EnumValueDescriptor) bool {
-        return descriptor.features != null;
-    }
-
-    pub fn enumValueExplicitFeatures(_: Reflection, descriptor: *const schema.EnumValueDescriptor) Error!schema.FeatureSet {
-        return descriptor.features orelse error.MissingField;
-    }
-
-    pub fn enumValueFullName(self: Reflection, enum_descriptor: *const schema.EnumDescriptor, value: *const schema.EnumValueDescriptor) Error![]u8 {
-        const enum_full_name = try self.enumFullName(enum_descriptor);
-        defer self.allocator.free(enum_full_name);
-        // Protobuf enum values are scoped to the enum's parent, not to the enum
-        // type itself.  This matches C++ EnumValueDescriptor::full_name() and
-        // the DescriptorPool duplicate-symbol rules also enforced by Registry.
-        const parent_scope = if (std.mem.lastIndexOfScalar(u8, enum_full_name, '.')) |idx| enum_full_name[0..idx] else "";
-        return try joinNameAlloc(self.allocator, parent_scope, value.name);
-    }
-
-    pub fn enumValueContainingEnum(_: Reflection, enum_descriptor: *const schema.EnumDescriptor, value: *const schema.EnumValueDescriptor) Error!*const schema.EnumDescriptor {
-        if (enum_descriptor.findValue(value.name) != value) return error.UnknownEnum;
-        return enum_descriptor;
-    }
-
-    pub fn enumValueType(self: Reflection, value: *const schema.EnumValueDescriptor) Error!*const schema.EnumDescriptor {
-        return self.registry.enumContainingValue(value) orelse error.UnknownEnum;
-    }
-
-    pub fn enumValueDirectContainingEnum(self: Reflection, value: *const schema.EnumValueDescriptor) Error!*const schema.EnumDescriptor {
-        return try self.enumValueType(value);
-    }
-
-    pub fn enumValueContainingFile(self: Reflection, enum_descriptor: *const schema.EnumDescriptor, value: *const schema.EnumValueDescriptor) Error!*const schema.FileDescriptor {
-        _ = try self.enumValueContainingEnum(enum_descriptor, value);
-        return try self.fileOfEnum(enum_descriptor);
-    }
-
-    pub fn enumValueFile(self: Reflection, value: *const schema.EnumValueDescriptor) Error!*const schema.FileDescriptor {
-        return self.registry.fileContainingEnumValue(value) orelse error.UnknownEnum;
-    }
-
-    pub fn enumValueDirectIndex(self: Reflection, value: *const schema.EnumValueDescriptor) Error!usize {
-        return try self.enumValueIndex(try self.enumValueType(value), value);
-    }
-
-    pub fn enumValueDirectFullName(self: Reflection, value: *const schema.EnumValueDescriptor) Error![]u8 {
-        return try self.enumValueFullName(try self.enumValueType(value), value);
-    }
-
-    pub fn enumValueCount(_: Reflection, descriptor: *const schema.EnumDescriptor) usize {
-        return descriptor.valueCount();
-    }
-
-    pub fn enumValueAt(_: Reflection, descriptor: *const schema.EnumDescriptor, index: usize) Error!*const schema.EnumValueDescriptor {
-        return descriptor.valueAt(index) orelse error.UnknownEnum;
-    }
-
-    pub fn enumValueIndex(_: Reflection, descriptor: *const schema.EnumDescriptor, value: *const schema.EnumValueDescriptor) Error!usize {
-        for (descriptor.values.items, 0..) |*candidate, index| {
-            if (candidate == value) return index;
-        }
-        return error.UnknownEnum;
-    }
-
-    pub fn service(self: Reflection, name: []const u8) Error!*const schema.ServiceDescriptor {
-        return self.registry.findService(name, null) orelse error.UnknownService;
-    }
-
-    pub fn methodByFullName(self: Reflection, name: []const u8) Error!*const schema.MethodDescriptor {
-        return self.registry.findMethod(name, null) orelse error.UnknownField;
-    }
-
-    pub fn serviceName(_: Reflection, descriptor: *const schema.ServiceDescriptor) []const u8 {
-        return descriptor.name;
-    }
-
-    pub fn serviceIsDeprecated(_: Reflection, descriptor: *const schema.ServiceDescriptor) bool {
-        return schema.optionBool(descriptor.options.items, "deprecated") orelse false;
-    }
-
-    pub fn serviceOptions(_: Reflection, descriptor: *const schema.ServiceDescriptor) []const schema.FieldOption {
-        return descriptor.options.items;
-    }
-
-    pub fn serviceHasExplicitFeatures(_: Reflection, descriptor: *const schema.ServiceDescriptor) bool {
-        return descriptor.features != null;
-    }
-
-    pub fn serviceExplicitFeatures(_: Reflection, descriptor: *const schema.ServiceDescriptor) Error!schema.FeatureSet {
-        return descriptor.features orelse error.MissingField;
-    }
-
-    pub fn fileService(_: Reflection, file_descriptor: *const schema.FileDescriptor, name: []const u8) Error!*const schema.ServiceDescriptor {
-        return file_descriptor.findService(name) orelse error.UnknownService;
-    }
-
-    pub fn serviceFullName(self: Reflection, descriptor: *const schema.ServiceDescriptor) Error![]u8 {
-        const owner_file = try self.fileOfService(descriptor);
-        return try qualifyFileSymbolAlloc(self.allocator, owner_file, descriptor.name);
-    }
-
-    pub fn fileOfService(self: Reflection, descriptor: *const schema.ServiceDescriptor) Error!*const schema.FileDescriptor {
-        return self.registry.fileContainingService(descriptor) orelse error.UnknownService;
-    }
-
-    pub fn serviceContainingFile(self: Reflection, descriptor: *const schema.ServiceDescriptor) Error!*const schema.FileDescriptor {
-        return try self.fileOfService(descriptor);
-    }
-
-    pub fn serviceIndex(self: Reflection, descriptor: *const schema.ServiceDescriptor) Error!usize {
-        const owner_file = try self.fileOfService(descriptor);
-        for (owner_file.services.items, 0..) |*candidate, index| {
-            if (candidate == descriptor) return index;
-        }
-        return error.UnknownService;
-    }
-
-    pub fn methodName(_: Reflection, method: *const schema.MethodDescriptor) []const u8 {
-        return method.name;
-    }
-
-    pub fn methodIsDeprecated(_: Reflection, method: *const schema.MethodDescriptor) bool {
-        return schema.optionBool(method.options.items, "deprecated") orelse false;
-    }
-
-    pub fn methodOptions(_: Reflection, method: *const schema.MethodDescriptor) []const schema.FieldOption {
-        return method.options.items;
-    }
-
-    pub fn methodIdempotencyLevel(_: Reflection, method: *const schema.MethodDescriptor) ?schema.MethodIdempotencyLevel {
-        return method.idempotencyLevel();
-    }
-
-    pub fn methodHasExplicitFeatures(_: Reflection, method: *const schema.MethodDescriptor) bool {
-        return method.features != null;
-    }
-
-    pub fn methodExplicitFeatures(_: Reflection, method: *const schema.MethodDescriptor) Error!schema.FeatureSet {
-        return method.features orelse error.MissingField;
-    }
-
-    pub fn methodFullName(self: Reflection, service_descriptor: *const schema.ServiceDescriptor, method: *const schema.MethodDescriptor) Error![]u8 {
-        const service_full_name = try self.serviceFullName(service_descriptor);
-        defer self.allocator.free(service_full_name);
-        return try joinNameAlloc(self.allocator, service_full_name, method.name);
-    }
-
-    pub fn methodDirectFullName(self: Reflection, method: *const schema.MethodDescriptor) Error![]u8 {
-        return try self.methodFullName(try self.methodService(method), method);
-    }
-
-    pub fn methodContainingService(_: Reflection, service_descriptor: *const schema.ServiceDescriptor, method: *const schema.MethodDescriptor) Error!*const schema.ServiceDescriptor {
-        if (service_descriptor.findMethod(method.name) != method) return error.UnknownField;
-        return service_descriptor;
-    }
-
-    pub fn methodService(self: Reflection, method: *const schema.MethodDescriptor) Error!*const schema.ServiceDescriptor {
-        return self.registry.serviceContainingMethod(method) orelse error.UnknownService;
-    }
-
-    pub fn methodContainingFile(self: Reflection, service_descriptor: *const schema.ServiceDescriptor, method: *const schema.MethodDescriptor) Error!*const schema.FileDescriptor {
-        _ = try self.methodContainingService(service_descriptor, method);
-        return try self.fileOfService(service_descriptor);
-    }
-
-    pub fn methodFile(self: Reflection, method: *const schema.MethodDescriptor) Error!*const schema.FileDescriptor {
-        return self.registry.fileContainingMethod(method) orelse error.UnknownService;
-    }
-
-    pub fn serviceMethodCount(_: Reflection, descriptor: *const schema.ServiceDescriptor) usize {
-        return descriptor.methodCount();
-    }
-
-    pub fn serviceMethodAt(_: Reflection, descriptor: *const schema.ServiceDescriptor, index: usize) Error!*const schema.MethodDescriptor {
-        return descriptor.methodAt(index) orelse error.UnknownField;
-    }
-
-    pub fn methodIndex(_: Reflection, descriptor: *const schema.ServiceDescriptor, method: *const schema.MethodDescriptor) Error!usize {
-        for (descriptor.methods.items, 0..) |*candidate, index| {
-            if (candidate == method) return index;
-        }
-        return error.UnknownField;
-    }
-
-    pub fn serviceMethodIndex(self: Reflection, descriptor: *const schema.ServiceDescriptor, method: *const schema.MethodDescriptor) Error!usize {
-        return try self.methodIndex(descriptor, method);
-    }
-
-    pub fn methodDirectIndex(self: Reflection, method: *const schema.MethodDescriptor) Error!usize {
-        return try self.methodIndex(try self.methodService(method), method);
-    }
-
-    pub fn methodByName(_: Reflection, descriptor: *const schema.ServiceDescriptor, name: []const u8) Error!*const schema.MethodDescriptor {
-        return descriptor.findMethod(name) orelse error.UnknownField;
-    }
-
-    pub fn methodInputTypeName(_: Reflection, method: *const schema.MethodDescriptor) []const u8 {
-        return method.input_type;
-    }
-
-    pub fn methodOutputTypeName(_: Reflection, method: *const schema.MethodDescriptor) []const u8 {
-        return method.output_type;
-    }
-
-    pub fn methodInputType(self: Reflection, service_descriptor: *const schema.ServiceDescriptor, method: *const schema.MethodDescriptor) Error!*const schema.MessageDescriptor {
-        const owner_file = try self.fileOfService(service_descriptor);
-        return self.registry.findMessageVisible(owner_file, method.input_type, owner_file.package) orelse error.UnknownMessage;
-    }
-
-    pub fn methodOutputType(self: Reflection, service_descriptor: *const schema.ServiceDescriptor, method: *const schema.MethodDescriptor) Error!*const schema.MessageDescriptor {
-        const owner_file = try self.fileOfService(service_descriptor);
-        return self.registry.findMessageVisible(owner_file, method.output_type, owner_file.package) orelse error.UnknownMessage;
-    }
-
-    pub fn methodDirectInputType(self: Reflection, method: *const schema.MethodDescriptor) Error!*const schema.MessageDescriptor {
-        return try self.methodInputType(try self.methodService(method), method);
-    }
-
-    pub fn methodDirectOutputType(self: Reflection, method: *const schema.MethodDescriptor) Error!*const schema.MessageDescriptor {
-        return try self.methodOutputType(try self.methodService(method), method);
-    }
-
-    pub fn methodClientStreaming(_: Reflection, method: *const schema.MethodDescriptor) bool {
-        return method.client_streaming;
-    }
-
-    pub fn methodServerStreaming(_: Reflection, method: *const schema.MethodDescriptor) bool {
-        return method.server_streaming;
-    }
-
-    pub fn newMessage(self: Reflection, name: []const u8) Error!dynamic.DynamicMessage {
-        return dynamic.DynamicMessage.init(self.allocator, try self.message(name));
-    }
-
-    pub fn newMessageForField(self: Reflection, parent_descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!dynamic.DynamicMessage {
-        const type_name = switch (field.kind) {
-            .message => |name| name,
-            else => return error.TypeMismatch,
-        };
-        const descriptor = try self.messageForFieldType(parent_descriptor, field, type_name);
-        return dynamic.DynamicMessage.init(self.allocator, descriptor);
-    }
-
-    pub fn newMessageForFieldName(self: Reflection, parent_descriptor: *const schema.MessageDescriptor, name: []const u8) Error!dynamic.DynamicMessage {
-        return try self.newMessageForField(parent_descriptor, try self.fieldByName(parent_descriptor, name));
-    }
-
-    pub fn newGroupForField(self: Reflection, parent_descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!dynamic.DynamicMessage {
-        const type_name = switch (field.kind) {
-            .group => |name| name,
-            else => return error.TypeMismatch,
-        };
-        const descriptor = try self.messageForFieldType(parent_descriptor, field, type_name);
-        return dynamic.DynamicMessage.init(self.allocator, descriptor);
-    }
-
-    pub fn newGroupForFieldName(self: Reflection, parent_descriptor: *const schema.MessageDescriptor, name: []const u8) Error!dynamic.DynamicMessage {
-        return try self.newGroupForField(parent_descriptor, try self.fieldByName(parent_descriptor, name));
-    }
-
-    pub fn fieldByName(_: Reflection, descriptor: *const schema.MessageDescriptor, name: []const u8) Error!*const schema.FieldDescriptor {
-        return descriptor.findField(name) orelse error.UnknownField;
-    }
-
-    pub fn fieldByFullName(self: Reflection, name: []const u8) Error!*const schema.FieldDescriptor {
-        return self.registry.findField(name, null) orelse error.UnknownField;
-    }
-
-    pub fn fieldByLowercaseName(_: Reflection, descriptor: *const schema.MessageDescriptor, lowercase_name: []const u8) Error!*const schema.FieldDescriptor {
-        return descriptor.findFieldByLowercaseName(lowercase_name) orelse error.UnknownField;
-    }
-
-    pub fn fieldByCamelcaseName(_: Reflection, descriptor: *const schema.MessageDescriptor, camelcase_name: []const u8) Error!*const schema.FieldDescriptor {
-        return descriptor.findFieldByCamelcaseName(camelcase_name) orelse error.UnknownField;
-    }
-
-    pub fn fieldName(_: Reflection, field: *const schema.FieldDescriptor) []const u8 {
-        return field.name;
-    }
-
-    pub fn fieldLowercaseName(self: Reflection, field: *const schema.FieldDescriptor) Error![]u8 {
-        return try field.lowercaseName(self.allocator);
-    }
-
-    pub fn fieldCamelcaseName(self: Reflection, field: *const schema.FieldDescriptor) Error![]u8 {
-        return try field.camelcaseName(self.allocator);
-    }
-
-    pub fn fieldIsDeprecated(_: Reflection, field: *const schema.FieldDescriptor) bool {
-        return schema.optionBool(field.options.items, "deprecated") orelse false;
-    }
-
-    pub fn fieldIsDebugRedacted(_: Reflection, field: *const schema.FieldDescriptor) bool {
-        return field.isDebugRedacted();
-    }
-
-    pub fn fieldCType(_: Reflection, field: *const schema.FieldDescriptor) ?schema.FieldCType {
-        return field.cType();
-    }
-
-    pub fn fieldJSType(_: Reflection, field: *const schema.FieldDescriptor) ?schema.FieldJSType {
-        return field.jsType();
-    }
-
-    pub fn fieldRetention(_: Reflection, field: *const schema.FieldDescriptor) ?schema.FieldRetention {
-        return field.retention();
-    }
-
-    pub fn fieldTargetCount(_: Reflection, field: *const schema.FieldDescriptor) usize {
-        return field.targetCount();
-    }
-
-    pub fn fieldTargetAt(_: Reflection, field: *const schema.FieldDescriptor, index: usize) Error!schema.FieldTargetType {
-        return field.targetAt(index) orelse error.MissingField;
-    }
-
-    pub fn fieldTargetIndex(_: Reflection, field: *const schema.FieldDescriptor, target: schema.FieldTargetType) Error!usize {
-        var seen: usize = 0;
-        for (field.options.items) |option| {
-            if (!std.mem.eql(u8, schema.optionLeaf(option.name), "targets")) continue;
-            const candidate = schema.optionAsKnownEnum(schema.FieldTargetType, option.value) orelse {
-                seen += 1;
-                continue;
-            };
-            if (candidate == target) return seen;
-            seen += 1;
-        }
-        return error.MissingField;
-    }
-
-    pub fn fieldIsWeak(_: Reflection, field: *const schema.FieldDescriptor) bool {
-        return field.isWeak();
-    }
-
-    pub fn fieldIsLazy(_: Reflection, field: *const schema.FieldDescriptor) bool {
-        return field.isLazy();
-    }
-
-    pub fn fieldIsUnverifiedLazy(_: Reflection, field: *const schema.FieldDescriptor) bool {
-        return field.isUnverifiedLazy();
-    }
-
-    pub fn fieldOptions(_: Reflection, field: *const schema.FieldDescriptor) []const schema.FieldOption {
-        return field.options.items;
-    }
-
-    pub fn fieldFullName(self: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error![]u8 {
-        if (field.extendee != null) return try self.extensionFullName(field);
-        const message_full_name = try self.messageFullName(descriptor);
-        defer self.allocator.free(message_full_name);
-        return try joinNameAlloc(self.allocator, message_full_name, field.name);
-    }
-
-    pub fn fieldDirectFullName(self: Reflection, field: *const schema.FieldDescriptor) Error![]u8 {
-        if (field.extendee != null) return try self.extensionFullName(field);
-        const owner = self.registry.messageContainingField(field) orelse return error.UnknownField;
-        return try self.fieldFullName(owner, field);
-    }
-
-    pub fn extensionFullName(self: Reflection, field: *const schema.FieldDescriptor) Error![]u8 {
-        const owner_file = try self.fileOfExtension(field);
-        return try qualifyFileSymbolAlloc(self.allocator, owner_file, schema.extensionFullName(field));
-    }
-
-    pub fn fieldNumber(_: Reflection, field: *const schema.FieldDescriptor) wire.FieldNumber {
-        return field.number;
-    }
-
-    pub fn fieldCardinality(_: Reflection, field: *const schema.FieldDescriptor) schema.Cardinality {
-        return field.cardinality;
-    }
-
-    pub fn fieldKind(_: Reflection, field: *const schema.FieldDescriptor) schema.FieldKind {
-        return field.kind;
-    }
-
-    pub fn fieldCppType(_: Reflection, field: *const schema.FieldDescriptor) schema.FieldCppType {
-        return field.cppType();
-    }
-
-    pub fn fieldDeclaredTypeName(self: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error![]const u8 {
-        return switch (field.kind) {
-            .scalar => |scalar| schema.scalarTypeName(scalar),
-            .enumeration => "enum",
-            .group => "group",
-            .map => "message",
-            .message => if (try self.fieldMessageArmResolvesToEnum(descriptor, field)) "enum" else "message",
-        };
-    }
-
-    pub fn fieldCppTypeName(self: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error![]const u8 {
-        if (try self.fieldMessageArmResolvesToEnum(descriptor, field)) return "enum";
-        return field.cppTypeName();
-    }
-
-    pub fn fieldWireType(_: Reflection, field: *const schema.FieldDescriptor) wire.WireType {
-        return field.wireType();
-    }
-
-    pub fn fieldEncodedWireType(self: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!wire.WireType {
-        return field.encodedWireType(try self.fileForFieldContext(descriptor, field));
-    }
-
-    pub fn fieldIsScalar(_: Reflection, field: *const schema.FieldDescriptor) bool {
-        return field.kind == .scalar;
-    }
-
-    pub fn fieldScalarType(_: Reflection, field: *const schema.FieldDescriptor) Error!schema.ScalarType {
-        return switch (field.kind) {
-            .scalar => |scalar| scalar,
-            else => error.TypeMismatch,
-        };
-    }
-
-    pub fn fieldScalarTypeName(_: Reflection, field: *const schema.FieldDescriptor) Error![]const u8 {
-        return schema.scalarTypeName(switch (field.kind) {
-            .scalar => |scalar| scalar,
-            else => return error.TypeMismatch,
-        });
-    }
-
-    pub fn fieldIsMessage(_: Reflection, field: *const schema.FieldDescriptor) bool {
-        return field.kind == .message;
-    }
-
-    pub fn fieldIsEnum(_: Reflection, field: *const schema.FieldDescriptor) bool {
-        return field.kind == .enumeration;
-    }
-
-    pub fn fieldIsGroup(_: Reflection, field: *const schema.FieldDescriptor) bool {
-        return field.kind == .group;
-    }
-
-    pub fn fieldTypeName(_: Reflection, field: *const schema.FieldDescriptor) Error![]const u8 {
-        return switch (field.kind) {
-            .message, .enumeration, .group => |name| name,
-            else => error.TypeMismatch,
-        };
-    }
-
-    pub fn fieldMessageType(self: Reflection, message_descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!*const schema.MessageDescriptor {
-        const type_name = switch (field.kind) {
-            .message => |name| name,
-            else => return error.TypeMismatch,
-        };
-        return try self.messageForFieldType(message_descriptor, field, type_name);
-    }
-
-    pub fn fieldGroupType(self: Reflection, message_descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!*const schema.MessageDescriptor {
-        const type_name = switch (field.kind) {
-            .group => |name| name,
-            else => return error.TypeMismatch,
-        };
-        return try self.messageForFieldType(message_descriptor, field, type_name);
-    }
-
-    pub fn fieldDirectMessageType(self: Reflection, field: *const schema.FieldDescriptor) Error!*const schema.MessageDescriptor {
-        const owner = try self.fieldDirectContainingType(field);
-        return switch (field.kind) {
-            .message => |type_name| try self.messageForFieldType(owner, field, type_name),
-            .group => |type_name| try self.messageForFieldType(owner, field, type_name),
-            else => error.TypeMismatch,
-        };
-    }
-
-    pub fn fieldDirectGroupType(self: Reflection, field: *const schema.FieldDescriptor) Error!*const schema.MessageDescriptor {
-        const owner = try self.fieldDirectContainingType(field);
-        const type_name = switch (field.kind) {
-            .group => |name| name,
-            else => return error.TypeMismatch,
-        };
-        return try self.messageForFieldType(owner, field, type_name);
-    }
-
-    pub fn fieldEnumType(self: Reflection, message_descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!*const schema.EnumDescriptor {
-        return try self.enumForField(message_descriptor, field);
-    }
-
-    pub fn fieldDirectEnumType(self: Reflection, field: *const schema.FieldDescriptor) Error!*const schema.EnumDescriptor {
-        return try self.enumForField(try self.fieldDirectContainingType(field), field);
-    }
-
-    fn fieldMessageArmResolvesToEnum(self: Reflection, message_descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!bool {
-        switch (field.kind) {
-            .message => {},
-            else => return false,
-        }
-        _ = self.enumForKind(message_descriptor, field, field.kind) catch |err| switch (err) {
-            error.TypeMismatch, error.UnknownEnum => return false,
-            else => return err,
-        };
-        return true;
-    }
-
-    pub fn fieldHasOneof(_: Reflection, field: *const schema.FieldDescriptor) bool {
-        return field.oneof_name != null;
-    }
-
-    pub fn fieldOneofName(_: Reflection, field: *const schema.FieldDescriptor) Error![]const u8 {
-        return field.oneof_name orelse error.MissingField;
-    }
-
-    pub fn fieldContainingOneof(_: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!*const schema.OneofDescriptor {
-        const oneof_name = field.oneof_name orelse return error.MissingField;
-        return descriptor.findOneof(oneof_name) orelse error.UnknownField;
-    }
-
-    pub fn fieldRealContainingOneof(self: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!?*const schema.OneofDescriptor {
-        const oneof = try self.fieldContainingOneof(descriptor, field);
-        return if (descriptor.oneofIsSynthetic(oneof)) null else oneof;
-    }
-
-    pub fn fieldIndexInOneof(self: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!usize {
-        const oneof_name = try self.fieldOneofName(field);
-        return descriptor.oneofFieldIndex(oneof_name, field) orelse error.UnknownField;
-    }
-
-    pub fn fieldIsExtension(_: Reflection, field: *const schema.FieldDescriptor) bool {
-        return field.extendee != null;
-    }
-
-    pub fn fieldExtendeeName(_: Reflection, field: *const schema.FieldDescriptor) Error![]const u8 {
-        return field.extendee orelse error.TypeMismatch;
-    }
-
-    pub fn fieldExtendeeType(self: Reflection, field: *const schema.FieldDescriptor) Error!*const schema.MessageDescriptor {
-        const extendee = field.extendee orelse return error.TypeMismatch;
-        const owner_file = try self.fileOfExtension(field);
-        const scope = extensionScope(owner_file, field);
-        if (self.registry.findMessageVisible(owner_file, extendee, scope)) |message_desc| return message_desc;
-        if (self.registry.findMessage(extendee, scope)) |message_desc| return message_desc;
-        return error.UnknownMessage;
-    }
-
-    pub fn fieldContainingType(self: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!*const schema.MessageDescriptor {
-        if (field.extendee != null) return try self.fieldExtendeeType(field);
-        if (!messageDirectlyContainsField(descriptor, field)) return error.UnknownField;
-        return descriptor;
-    }
-
-    pub fn fieldDirectContainingType(self: Reflection, field: *const schema.FieldDescriptor) Error!*const schema.MessageDescriptor {
-        if (field.extendee != null) return try self.fieldExtendeeType(field);
-        return self.registry.messageContainingField(field) orelse error.UnknownField;
-    }
-
-    pub fn fieldContainingFile(self: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!*const schema.FileDescriptor {
-        if (field.extendee != null) return try self.fileOfExtension(field);
-        if (!messageDirectlyContainsField(descriptor, field)) return error.UnknownField;
-        return try self.fileOfMessage(descriptor);
-    }
-
-    pub fn fieldDirectContainingFile(self: Reflection, field: *const schema.FieldDescriptor) Error!*const schema.FileDescriptor {
-        return self.registry.fileContainingField(field) orelse error.UnknownField;
-    }
-
-    pub fn fieldExtensionScope(self: Reflection, field: *const schema.FieldDescriptor) Error!?*const schema.MessageDescriptor {
-        if (field.extendee == null) return error.TypeMismatch;
-        const owner_file = try self.fileOfExtension(field);
-        return extensionScopeMessageInFile(owner_file, field);
-    }
-
-    pub fn fieldHasExtensionScope(self: Reflection, field: *const schema.FieldDescriptor) Error!bool {
-        return (try self.fieldExtensionScope(field)) != null;
-    }
-
-    pub fn fieldByJsonName(_: Reflection, descriptor: *const schema.MessageDescriptor, json_name: []const u8) Error!*const schema.FieldDescriptor {
-        return descriptor.findFieldByJsonName(json_name) orelse error.UnknownField;
-    }
-
-    pub fn fieldJsonName(self: Reflection, field: *const schema.FieldDescriptor) Error![]u8 {
-        return try field.jsonName(self.allocator);
-    }
-
-    pub fn fieldHasExplicitJsonName(_: Reflection, field: *const schema.FieldDescriptor) bool {
-        return field.hasExplicitJsonName();
-    }
-
-    pub fn fieldExplicitJsonName(_: Reflection, field: *const schema.FieldDescriptor) Error![]const u8 {
-        return field.explicitJsonName() orelse error.MissingField;
-    }
-
-    pub fn fieldHasPresence(self: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!bool {
-        return field.hasPresence(try self.fileForFieldContext(descriptor, field));
-    }
-
-    pub fn fieldPresence(self: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!schema.FeatureSet.FieldPresence {
-        return field.fieldPresence(try self.fileForFieldContext(descriptor, field));
-    }
-
-    pub fn fieldIsRequired(_: Reflection, field: *const schema.FieldDescriptor) bool {
-        return field.isRequired();
-    }
-
-    pub fn fieldIsOptional(_: Reflection, field: *const schema.FieldDescriptor) bool {
-        return field.cardinality != .repeated and !field.isRequired();
-    }
-
-    pub fn fieldHasOptionalKeyword(_: Reflection, field: *const schema.FieldDescriptor) bool {
-        return field.hasOptionalKeyword();
-    }
-
-    pub fn fieldIsRepeated(_: Reflection, field: *const schema.FieldDescriptor) bool {
-        return field.isRepeatedLike();
-    }
-
-    pub fn fieldIsSingular(_: Reflection, field: *const schema.FieldDescriptor) bool {
-        return !field.isRepeatedLike();
-    }
-
-    pub fn fieldIsProto3Optional(_: Reflection, field: *const schema.FieldDescriptor) bool {
-        return field.proto3_optional;
-    }
-
-    pub fn fieldHasDefaultValue(_: Reflection, field: *const schema.FieldDescriptor) bool {
-        return field.hasDefaultValue();
-    }
-
-    pub fn fieldExplicitDefaultValue(_: Reflection, field: *const schema.FieldDescriptor) Error!schema.OptionValue {
-        return field.explicitDefaultValue() orelse error.MissingField;
-    }
-
-    pub fn fieldEditionDefaultCount(_: Reflection, field: *const schema.FieldDescriptor) usize {
-        return field.edition_defaults.items.len;
-    }
-
-    pub fn fieldEditionDefaultAt(_: Reflection, field: *const schema.FieldDescriptor, index: usize) Error!schema.FieldEditionDefault {
-        if (index >= field.edition_defaults.items.len) return error.UnknownField;
-        return field.edition_defaults.items[index];
-    }
-
-    pub fn fieldEditionDefaultIndex(_: Reflection, field: *const schema.FieldDescriptor, default: schema.FieldEditionDefault) Error!usize {
-        for (field.edition_defaults.items, 0..) |candidate, index| {
-            if (candidate.edition == default.edition and std.mem.eql(u8, candidate.value, default.value)) return index;
-        }
-        return error.UnknownField;
-    }
-
-    pub fn fieldEditionDefaultEdition(_: Reflection, default: schema.FieldEditionDefault) schema.Edition {
-        return default.edition;
-    }
-
-    pub fn fieldEditionDefaultValue(_: Reflection, default: schema.FieldEditionDefault) []const u8 {
-        return default.value;
-    }
-
-    pub fn fieldDefaultValue(self: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!dynamic.DefaultValue {
-        const owner_file = try self.fileForFieldContext(descriptor, field);
-        const default_scope = if (field.extendee != null) (try self.fieldExtensionScope(field)) orelse descriptor else descriptor;
-        return dynamic.defaultValueForFieldWithRegistry(owner_file, self.registry, default_scope, field);
-    }
-
-    pub fn fieldDefaultInt32(self: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!i32 {
-        return switch (try self.fieldDefaultValue(descriptor, field)) {
-            .int32, .sint32, .sfixed32 => |value| value,
-            else => error.TypeMismatch,
-        };
-    }
-
-    pub fn fieldDefaultInt64(self: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!i64 {
-        return switch (try self.fieldDefaultValue(descriptor, field)) {
-            .int64, .sint64, .sfixed64 => |value| value,
-            else => error.TypeMismatch,
-        };
-    }
-
-    pub fn fieldDefaultUInt32(self: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!u32 {
-        return switch (try self.fieldDefaultValue(descriptor, field)) {
-            .uint32, .fixed32 => |value| value,
-            else => error.TypeMismatch,
-        };
-    }
-
-    pub fn fieldDefaultUInt64(self: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!u64 {
-        return switch (try self.fieldDefaultValue(descriptor, field)) {
-            .uint64, .fixed64 => |value| value,
-            else => error.TypeMismatch,
-        };
-    }
-
-    pub fn fieldDefaultFloat(self: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!f32 {
-        return switch (try self.fieldDefaultValue(descriptor, field)) {
-            .float => |value| value,
-            else => error.TypeMismatch,
-        };
-    }
-
-    pub fn fieldDefaultDouble(self: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!f64 {
-        return switch (try self.fieldDefaultValue(descriptor, field)) {
-            .double => |value| value,
-            else => error.TypeMismatch,
-        };
-    }
-
-    pub fn fieldDefaultBool(self: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!bool {
-        return switch (try self.fieldDefaultValue(descriptor, field)) {
-            .boolean => |value| value,
-            else => error.TypeMismatch,
-        };
-    }
-
-    pub fn fieldDefaultString(self: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error![]const u8 {
-        return switch (try self.fieldDefaultValue(descriptor, field)) {
-            .string, .bytes => |value| value,
-            else => error.TypeMismatch,
-        };
-    }
-
-    pub fn fieldDefaultBytes(self: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error![]const u8 {
-        return switch (try self.fieldDefaultValue(descriptor, field)) {
-            .bytes => |value| value,
-            else => error.TypeMismatch,
-        };
-    }
-
-    pub fn defaultValueTag(_: Reflection, value: dynamic.DefaultValue) DefaultTag {
-        return std.meta.activeTag(value);
-    }
-
-    pub fn defaultValueInt32(_: Reflection, value: dynamic.DefaultValue) Error!i32 {
-        return switch (value) {
-            .int32, .sint32, .sfixed32 => |v| v,
-            else => error.TypeMismatch,
-        };
-    }
-
-    pub fn defaultValueInt64(_: Reflection, value: dynamic.DefaultValue) Error!i64 {
-        return switch (value) {
-            .int64, .sint64, .sfixed64 => |v| v,
-            else => error.TypeMismatch,
-        };
-    }
-
-    pub fn defaultValueUInt32(_: Reflection, value: dynamic.DefaultValue) Error!u32 {
-        return switch (value) {
-            .uint32, .fixed32 => |v| v,
-            else => error.TypeMismatch,
-        };
-    }
-
-    pub fn defaultValueUInt64(_: Reflection, value: dynamic.DefaultValue) Error!u64 {
-        return switch (value) {
-            .uint64, .fixed64 => |v| v,
-            else => error.TypeMismatch,
-        };
-    }
-
-    pub fn defaultValueFloat(_: Reflection, value: dynamic.DefaultValue) Error!f32 {
-        return switch (value) {
-            .float => |v| v,
-            else => error.TypeMismatch,
-        };
-    }
-
-    pub fn defaultValueDouble(_: Reflection, value: dynamic.DefaultValue) Error!f64 {
-        return switch (value) {
-            .double => |v| v,
-            else => error.TypeMismatch,
-        };
-    }
-
-    pub fn defaultValueBool(_: Reflection, value: dynamic.DefaultValue) Error!bool {
-        return switch (value) {
-            .boolean => |v| v,
-            else => error.TypeMismatch,
-        };
-    }
-
-    pub fn defaultValueString(_: Reflection, value: dynamic.DefaultValue) Error![]const u8 {
-        return switch (value) {
-            .string, .bytes => |v| v,
-            else => error.TypeMismatch,
-        };
-    }
-
-    pub fn defaultValueBytes(_: Reflection, value: dynamic.DefaultValue) Error![]const u8 {
-        return switch (value) {
-            .bytes => |v| v,
-            else => error.TypeMismatch,
-        };
-    }
-
-    pub fn defaultValueEnumNumber(_: Reflection, value: dynamic.DefaultValue) Error!i32 {
-        return switch (value) {
-            .enumeration => |v| v,
-            else => error.TypeMismatch,
-        };
-    }
-
-    pub fn fieldDefaultEnumValue(self: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!*const schema.EnumValueDescriptor {
-        const enum_desc = try self.fieldEnumType(descriptor, field);
-        const value = switch (try self.fieldDefaultValue(descriptor, field)) {
-            .enumeration => |number| number,
-            else => return error.TypeMismatch,
-        };
-        return try self.enumValueByNumber(enum_desc, value);
-    }
-
-    pub fn fieldDefaultEnumName(self: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error![]const u8 {
-        return (try self.fieldDefaultEnumValue(descriptor, field)).name;
-    }
-
-    pub fn fieldHasFeatureSupport(_: Reflection, field: *const schema.FieldDescriptor) bool {
-        return field.feature_support != null;
-    }
-
-    pub fn fieldFeatureSupport(_: Reflection, field: *const schema.FieldDescriptor) Error!schema.FeatureSupport {
-        return field.feature_support orelse error.MissingField;
-    }
-
-    pub fn fieldHasExplicitFeatures(_: Reflection, field: *const schema.FieldDescriptor) bool {
-        return field.features != null;
-    }
-
-    pub fn fieldExplicitFeatures(_: Reflection, field: *const schema.FieldDescriptor) Error!schema.FeatureSet {
-        return field.features orelse error.MissingField;
-    }
-
-    pub fn fieldIsMap(_: Reflection, field: *const schema.FieldDescriptor) bool {
-        return field.isMap();
-    }
-
-    pub fn fieldMapKeyType(_: Reflection, field: *const schema.FieldDescriptor) Error!schema.ScalarType {
-        return field.mapKeyType() orelse error.TypeMismatch;
-    }
-
-    pub fn fieldMapValueKind(_: Reflection, field: *const schema.FieldDescriptor) Error!schema.FieldKind {
-        return field.mapValueKind() orelse error.TypeMismatch;
-    }
-
-    pub fn fieldIsRepeatedLike(_: Reflection, field: *const schema.FieldDescriptor) bool {
-        return field.isRepeatedLike();
-    }
-
-    pub fn fieldIsPackable(_: Reflection, field: *const schema.FieldDescriptor) bool {
-        return field.isPackable();
-    }
-
-    pub fn fieldHasPackedOverride(_: Reflection, field: *const schema.FieldDescriptor) bool {
-        return field.hasPackedOverride();
-    }
-
-    pub fn fieldPackedOverride(_: Reflection, field: *const schema.FieldDescriptor) Error!bool {
-        return field.packedOverride() orelse error.MissingField;
-    }
-
-    pub fn fieldIsPacked(self: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!bool {
-        return field.resolvedPacked(try self.fileForFieldContext(descriptor, field));
-    }
-
-    pub fn fieldUtf8Validation(self: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!schema.FeatureSet.Utf8Validation {
-        return field.utf8Validation(try self.fileForFieldContext(descriptor, field));
-    }
-
-    pub fn fieldMessageEncoding(self: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!schema.FeatureSet.MessageEncoding {
-        return field.messageEncoding(try self.fileForFieldContext(descriptor, field));
-    }
-
-    pub fn optionCount(_: Reflection, options: []const schema.FieldOption) usize {
-        return options.len;
-    }
-
-    pub fn optionAt(_: Reflection, options: []const schema.FieldOption, index: usize) Error!schema.FieldOption {
-        if (index >= options.len) return error.UnknownField;
-        return options[index];
-    }
-
-    pub fn optionIndex(_: Reflection, options: []const schema.FieldOption, name: []const u8) Error!usize {
-        for (options, 0..) |option, index| {
-            if (std.mem.eql(u8, option.name, name) or std.mem.eql(u8, schema.optionLeaf(option.name), name)) return index;
-        }
-        return error.UnknownField;
-    }
-
-    pub fn optionName(_: Reflection, option: schema.FieldOption) []const u8 {
-        return option.name;
-    }
-
-    pub fn optionLeafName(_: Reflection, option: schema.FieldOption) []const u8 {
-        return schema.optionLeaf(option.name);
-    }
-
-    pub fn optionRawValue(_: Reflection, option: schema.FieldOption) schema.OptionValue {
-        return option.value;
-    }
-
-    pub fn optionValueTag(_: Reflection, value: schema.OptionValue) OptionTag {
-        return std.meta.activeTag(value);
-    }
-
-    pub fn optionValueBool(_: Reflection, value: schema.OptionValue) ?bool {
-        return schema.optionAsBool(value);
-    }
-
-    pub fn optionValueIdentifier(_: Reflection, value: schema.OptionValue) ?[]const u8 {
-        return schema.optionAsIdentifier(value);
-    }
-
-    pub fn optionValueString(_: Reflection, value: schema.OptionValue) ?[]const u8 {
-        return schema.optionAsString(value);
-    }
-
-    pub fn optionValueInteger(_: Reflection, value: schema.OptionValue) ?i64 {
-        return schema.optionAsInteger(value);
-    }
-
-    pub fn optionValueUnsignedInteger(_: Reflection, value: schema.OptionValue) ?u64 {
-        return schema.optionAsUnsignedInteger(value);
-    }
-
-    pub fn optionValueFloat(_: Reflection, value: schema.OptionValue) ?f64 {
-        return schema.optionAsFloat(value);
-    }
-
-    pub fn optionValueAggregate(_: Reflection, value: schema.OptionValue) ?[]const u8 {
-        return schema.optionAsAggregate(value);
-    }
-
-    pub fn optionValue(_: Reflection, options: []const schema.FieldOption, name: []const u8) ?schema.OptionValue {
-        return schema.optionValue(options, name);
-    }
-
-    pub fn optionBool(_: Reflection, options: []const schema.FieldOption, name: []const u8) ?bool {
-        return schema.optionBool(options, name);
-    }
-
-    pub fn optionIdentifier(_: Reflection, options: []const schema.FieldOption, name: []const u8) ?[]const u8 {
-        return schema.optionIdentifier(options, name);
-    }
-
-    pub fn optionString(_: Reflection, options: []const schema.FieldOption, name: []const u8) ?[]const u8 {
-        return schema.optionString(options, name);
-    }
-
-    pub fn optionInteger(_: Reflection, options: []const schema.FieldOption, name: []const u8) ?i64 {
-        return schema.optionInteger(options, name);
-    }
-
-    pub fn optionUnsignedInteger(_: Reflection, options: []const schema.FieldOption, name: []const u8) ?u64 {
-        return schema.optionUnsignedInteger(options, name);
-    }
-
-    pub fn optionFloat(_: Reflection, options: []const schema.FieldOption, name: []const u8) ?f64 {
-        return schema.optionFloat(options, name);
-    }
-
-    pub fn optionAggregate(_: Reflection, options: []const schema.FieldOption, name: []const u8) ?[]const u8 {
-        return schema.optionAggregate(options, name);
-    }
-
-    pub fn fieldByNumber(_: Reflection, descriptor: *const schema.MessageDescriptor, number: wire.FieldNumber) Error!*const schema.FieldDescriptor {
-        return descriptor.findFieldByNumber(number) orelse error.UnknownField;
-    }
-
-    pub fn extension(self: Reflection, extendee: []const u8, number: wire.FieldNumber) Error!*const schema.FieldDescriptor {
-        return self.registry.findExtension(extendee, number) orelse error.UnknownField;
-    }
-
-    pub fn extensionForMessage(self: Reflection, descriptor: *const schema.MessageDescriptor, number: wire.FieldNumber) Error!*const schema.FieldDescriptor {
-        return self.registry.findExtensionForMessage(descriptor, number) orelse error.UnknownField;
-    }
-
-    pub fn fileContainingExtension(self: Reflection, descriptor: *const schema.MessageDescriptor, number: wire.FieldNumber) Error!*const schema.FileDescriptor {
-        return self.registry.findFileContainingExtensionForMessage(descriptor, number) orelse error.UnknownFile;
-    }
-
-    pub fn fileContainingExtensionByName(self: Reflection, extendee: []const u8, number: wire.FieldNumber) Error!*const schema.FileDescriptor {
-        return self.registry.findFileContainingExtension(extendee, number) orelse error.UnknownFile;
-    }
-
-    pub fn extensionsForMessage(self: Reflection, descriptor: *const schema.MessageDescriptor) Error![]*const schema.FieldDescriptor {
-        return try self.registry.extensionsForMessageAlloc(self.allocator, descriptor);
-    }
-
-    pub fn extensionCountForMessage(self: Reflection, descriptor: *const schema.MessageDescriptor) usize {
-        return self.registry.extensionCountForMessage(descriptor);
-    }
-
-    pub fn extensionAtForMessage(self: Reflection, descriptor: *const schema.MessageDescriptor, index: usize) Error!*const schema.FieldDescriptor {
-        const extensions = try self.extensionsForMessage(descriptor);
-        defer self.allocator.free(extensions);
-        if (index >= extensions.len) return error.UnknownField;
-        return extensions[index];
-    }
-
-    pub fn extensionIndexForMessage(self: Reflection, descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!usize {
-        const extensions = try self.extensionsForMessage(descriptor);
-        defer self.allocator.free(extensions);
-        for (extensions, 0..) |candidate, index| {
-            if (candidate == field) return index;
-        }
-        return error.UnknownField;
-    }
-
-    pub fn extensionByName(self: Reflection, extendee: []const u8, name: []const u8) Error!*const schema.FieldDescriptor {
-        return self.registry.findExtensionByName(extendee, name) orelse error.UnknownField;
-    }
-
-    pub fn extensionByNameForMessage(self: Reflection, descriptor: *const schema.MessageDescriptor, name: []const u8) Error!*const schema.FieldDescriptor {
-        return self.registry.findExtensionByNameForMessage(descriptor, name) orelse error.UnknownField;
-    }
-
-    pub fn extensionByPrintableNameForMessage(self: Reflection, descriptor: *const schema.MessageDescriptor, printable_name: []const u8) Error!*const schema.FieldDescriptor {
-        return self.registry.findExtensionByPrintableNameForMessage(descriptor, printable_name) orelse error.UnknownField;
-    }
-
-    pub fn fileOfExtension(self: Reflection, descriptor: *const schema.FieldDescriptor) Error!*const schema.FileDescriptor {
-        return self.registry.fileContainingExtension(descriptor) orelse error.UnknownField;
-    }
-
-    pub fn extensionContainingFile(self: Reflection, descriptor: *const schema.FieldDescriptor) Error!*const schema.FileDescriptor {
-        return try self.fileOfExtension(descriptor);
-    }
-
-    pub fn oneofByName(_: Reflection, descriptor: *const schema.MessageDescriptor, name: []const u8) Error!*const schema.OneofDescriptor {
-        return descriptor.findOneof(name) orelse error.UnknownField;
-    }
-
-    pub fn oneofByFullName(self: Reflection, name: []const u8) Error!*const schema.OneofDescriptor {
-        return self.registry.findOneof(name, null) orelse error.UnknownField;
-    }
-
-    pub fn oneofName(_: Reflection, descriptor: *const schema.OneofDescriptor) []const u8 {
-        return descriptor.name;
-    }
-
-    pub fn oneofOptions(_: Reflection, descriptor: *const schema.OneofDescriptor) []const schema.FieldOption {
-        return descriptor.options.items;
-    }
-
-    pub fn oneofHasExplicitFeatures(_: Reflection, descriptor: *const schema.OneofDescriptor) bool {
-        return descriptor.features != null;
-    }
-
-    pub fn oneofExplicitFeatures(_: Reflection, descriptor: *const schema.OneofDescriptor) Error!schema.FeatureSet {
-        return descriptor.features orelse error.MissingField;
-    }
-
-    pub fn oneofIsSynthetic(_: Reflection, message_descriptor: *const schema.MessageDescriptor, oneof: *const schema.OneofDescriptor) Error!bool {
-        if (!messageDirectlyContainsOneof(message_descriptor, oneof)) return error.UnknownField;
-        return message_descriptor.oneofIsSynthetic(oneof);
-    }
-
-    pub fn oneofIsReal(self: Reflection, message_descriptor: *const schema.MessageDescriptor, oneof: *const schema.OneofDescriptor) Error!bool {
-        return !(try self.oneofIsSynthetic(message_descriptor, oneof));
-    }
-
-    pub fn oneofFullName(self: Reflection, message_descriptor: *const schema.MessageDescriptor, oneof: *const schema.OneofDescriptor) Error![]u8 {
-        const message_full_name = try self.messageFullName(message_descriptor);
-        defer self.allocator.free(message_full_name);
-        return try joinNameAlloc(self.allocator, message_full_name, oneof.name);
-    }
-
-    pub fn oneofDirectFullName(self: Reflection, oneof: *const schema.OneofDescriptor) Error![]u8 {
-        return try self.oneofFullName(try self.oneofDirectContainingType(oneof), oneof);
-    }
-
-    pub fn oneofContainingType(_: Reflection, message_descriptor: *const schema.MessageDescriptor, oneof: *const schema.OneofDescriptor) Error!*const schema.MessageDescriptor {
-        if (message_descriptor.findOneof(oneof.name) != oneof) return error.UnknownField;
-        return message_descriptor;
-    }
-
-    pub fn oneofDirectContainingType(self: Reflection, oneof: *const schema.OneofDescriptor) Error!*const schema.MessageDescriptor {
-        return self.registry.messageContainingOneof(oneof) orelse error.UnknownField;
-    }
-
-    pub fn oneofContainingFile(self: Reflection, message_descriptor: *const schema.MessageDescriptor, oneof: *const schema.OneofDescriptor) Error!*const schema.FileDescriptor {
-        _ = try self.oneofContainingType(message_descriptor, oneof);
-        return try self.fileOfMessage(message_descriptor);
-    }
-
-    pub fn oneofDirectContainingFile(self: Reflection, oneof: *const schema.OneofDescriptor) Error!*const schema.FileDescriptor {
-        return self.registry.fileContainingOneof(oneof) orelse error.UnknownField;
-    }
-
-    pub fn oneofDirectIndex(self: Reflection, oneof: *const schema.OneofDescriptor) Error!usize {
-        return try self.oneofIndex(try self.oneofDirectContainingType(oneof), oneof);
-    }
-
-    pub fn oneofFields(self: Reflection, descriptor: *const schema.MessageDescriptor, name: []const u8) Error![]*const schema.FieldDescriptor {
-        _ = try self.oneofByName(descriptor, name);
-        return try descriptor.oneofFieldsAlloc(self.allocator, name);
-    }
-
-    pub fn oneofDescriptorFields(self: Reflection, descriptor: *const schema.MessageDescriptor, oneof: *const schema.OneofDescriptor) Error![]*const schema.FieldDescriptor {
-        _ = try self.oneofContainingType(descriptor, oneof);
-        return try descriptor.oneofFieldsAlloc(self.allocator, oneof.name);
-    }
-
-    pub fn oneofFieldCount(self: Reflection, descriptor: *const schema.MessageDescriptor, name: []const u8) Error!usize {
-        _ = try self.oneofByName(descriptor, name);
-        return descriptor.oneofFieldCount(name);
-    }
-
-    pub fn oneofDescriptorFieldCount(self: Reflection, descriptor: *const schema.MessageDescriptor, oneof: *const schema.OneofDescriptor) Error!usize {
-        _ = try self.oneofContainingType(descriptor, oneof);
-        return descriptor.oneofFieldCount(oneof.name);
-    }
-
-    pub fn oneofFieldAt(self: Reflection, descriptor: *const schema.MessageDescriptor, name: []const u8, index: usize) Error!*const schema.FieldDescriptor {
-        _ = try self.oneofByName(descriptor, name);
-        return descriptor.oneofFieldAt(name, index) orelse error.UnknownField;
-    }
-
-    pub fn oneofDescriptorFieldAt(self: Reflection, descriptor: *const schema.MessageDescriptor, oneof: *const schema.OneofDescriptor, index: usize) Error!*const schema.FieldDescriptor {
-        _ = try self.oneofContainingType(descriptor, oneof);
-        return descriptor.oneofFieldAt(oneof.name, index) orelse error.UnknownField;
-    }
-
-    pub fn oneofFieldIndex(self: Reflection, descriptor: *const schema.MessageDescriptor, name: []const u8, field: *const schema.FieldDescriptor) Error!usize {
-        _ = try self.oneofByName(descriptor, name);
-        return descriptor.oneofFieldIndex(name, field) orelse error.UnknownField;
-    }
-
-    pub fn oneofDescriptorFieldIndex(self: Reflection, descriptor: *const schema.MessageDescriptor, oneof: *const schema.OneofDescriptor, field: *const schema.FieldDescriptor) Error!usize {
-        _ = try self.oneofContainingType(descriptor, oneof);
-        return descriptor.oneofFieldIndex(oneof.name, field) orelse error.UnknownField;
-    }
-
-    pub fn enumValueByName(_: Reflection, descriptor: *const schema.EnumDescriptor, name: []const u8) Error!*const schema.EnumValueDescriptor {
-        return descriptor.findValue(name) orelse error.UnknownEnum;
-    }
-
-    pub fn enumValueByFullName(self: Reflection, name: []const u8) Error!*const schema.EnumValueDescriptor {
-        return self.registry.findEnumValue(name, null) orelse error.UnknownEnum;
-    }
-
-    pub fn enumValueByNumber(_: Reflection, descriptor: *const schema.EnumDescriptor, number: i32) Error!*const schema.EnumValueDescriptor {
-        return descriptor.findValueByNumber(number) orelse error.UnknownEnum;
-    }
-
-    pub fn enumValuesByNumber(self: Reflection, descriptor: *const schema.EnumDescriptor, number: i32) Error![]*const schema.EnumValueDescriptor {
-        return try descriptor.valuesByNumberAlloc(self.allocator, number);
-    }
-
-    pub fn enumValueCountByNumber(_: Reflection, descriptor: *const schema.EnumDescriptor, number: i32) usize {
-        var count: usize = 0;
-        for (descriptor.values.items) |*value| {
-            if (value.number == number) count += 1;
-        }
-        return count;
-    }
-
-    pub fn enumValueAtByNumber(_: Reflection, descriptor: *const schema.EnumDescriptor, number: i32, index: usize) Error!*const schema.EnumValueDescriptor {
-        var number_index: usize = 0;
-        for (descriptor.values.items) |*value| {
-            if (value.number != number) continue;
-            if (number_index == index) return value;
-            number_index += 1;
-        }
-        return error.UnknownEnum;
-    }
-
-    pub fn enumValueIndexByNumber(_: Reflection, descriptor: *const schema.EnumDescriptor, number: i32, value: *const schema.EnumValueDescriptor) Error!usize {
-        var number_index: usize = 0;
-        for (descriptor.values.items) |*candidate| {
-            if (candidate.number != number) continue;
-            if (candidate == value) return number_index;
-            number_index += 1;
-        }
-        return error.UnknownEnum;
-    }
-
-    pub fn enumAllowAlias(_: Reflection, descriptor: *const schema.EnumDescriptor) bool {
-        return descriptor.allowAlias();
-    }
-
-    pub fn enumType(self: Reflection, descriptor: *const schema.EnumDescriptor) Error!schema.FeatureSet.EnumType {
-        return descriptor.enumType(try self.fileOfEnum(descriptor));
-    }
-
-    pub fn enumReservedName(_: Reflection, descriptor: *const schema.EnumDescriptor, name: []const u8) bool {
-        return descriptor.isReservedName(name);
-    }
-
-    pub fn enumReservedNameCount(_: Reflection, descriptor: *const schema.EnumDescriptor) usize {
-        return descriptor.reserved_names.items.len;
-    }
-
-    pub fn enumReservedNameAt(_: Reflection, descriptor: *const schema.EnumDescriptor, index: usize) Error![]const u8 {
-        if (index >= descriptor.reserved_names.items.len) return error.UnknownEnum;
-        return descriptor.reserved_names.items[index];
-    }
-
-    pub fn enumReservedNameIndex(_: Reflection, descriptor: *const schema.EnumDescriptor, name: []const u8) Error!usize {
-        for (descriptor.reserved_names.items, 0..) |reserved_name, index| {
-            if (std.mem.eql(u8, reserved_name, name)) return index;
-        }
-        return error.UnknownEnum;
-    }
-
-    pub fn enumReservedNumber(_: Reflection, descriptor: *const schema.EnumDescriptor, number: i64) bool {
-        return descriptor.isReservedNumber(number);
-    }
-
-    pub fn enumReservedRange(_: Reflection, descriptor: *const schema.EnumDescriptor, number: i64) ?*const schema.ReservedRange {
-        return descriptor.reservedRangeForNumber(number);
-    }
-
-    pub fn enumReservedRangeCount(_: Reflection, descriptor: *const schema.EnumDescriptor) usize {
-        return descriptor.reserved_ranges.items.len;
-    }
-
-    pub fn enumReservedRangeAt(_: Reflection, descriptor: *const schema.EnumDescriptor, index: usize) Error!schema.ReservedRange {
-        if (index >= descriptor.reserved_ranges.items.len) return error.UnknownEnum;
-        return descriptor.reserved_ranges.items[index];
-    }
-
-    pub fn enumReservedRangeIndex(_: Reflection, descriptor: *const schema.EnumDescriptor, range: schema.ReservedRange) Error!usize {
-        for (descriptor.reserved_ranges.items, 0..) |candidate, index| {
-            if (candidate.start == range.start and candidate.end == range.end) return index;
-        }
-        return error.UnknownEnum;
-    }
-
-    pub fn reservedRangeStart(_: Reflection, range: schema.ReservedRange) i64 {
-        return range.start;
-    }
-
-    pub fn reservedRangeHasExplicitEnd(_: Reflection, range: schema.ReservedRange) bool {
-        return range.end != null;
-    }
-
-    pub fn reservedRangeExplicitEnd(_: Reflection, range: schema.ReservedRange) Error!i64 {
-        return range.end orelse error.MissingField;
-    }
-
-    pub fn reservedRangeEnd(_: Reflection, range: schema.ReservedRange, max_end: i64) i64 {
-        return range.effectiveEnd(max_end);
-    }
-
-    pub fn messageReservedRangeEnd(_: Reflection, descriptor: *const schema.MessageDescriptor, range: schema.ReservedRange) i64 {
-        return range.effectiveEnd(descriptor.extensionRangeMaxExclusive());
-    }
-
-    pub fn reservedRangeContains(_: Reflection, range: schema.ReservedRange, number: i64, max_end: i64) bool {
-        return range.containsWithMax(number, max_end);
-    }
-
-    pub fn messageReservedRangeContains(_: Reflection, descriptor: *const schema.MessageDescriptor, range: schema.ReservedRange, number: i64) bool {
-        return range.containsWithMax(number, descriptor.extensionRangeMaxExclusive());
-    }
+    pub const file = file_metadata.file;
+    pub const fileName = file_metadata.fileName;
+    pub const filePackage = file_metadata.filePackage;
+    pub const fileSyntax = file_metadata.fileSyntax;
+    pub const fileEdition = file_metadata.fileEdition;
+    pub const fileFeatures = file_metadata.fileFeatures;
+    pub const featureSetFieldPresence = file_metadata.featureSetFieldPresence;
+    pub const featureSetEnumType = file_metadata.featureSetEnumType;
+    pub const featureSetRepeatedFieldEncoding = file_metadata.featureSetRepeatedFieldEncoding;
+    pub const featureSetUtf8Validation = file_metadata.featureSetUtf8Validation;
+    pub const featureSetMessageEncoding = file_metadata.featureSetMessageEncoding;
+    pub const featureSetJsonFormat = file_metadata.featureSetJsonFormat;
+    pub const featureSetEnforceNamingStyle = file_metadata.featureSetEnforceNamingStyle;
+    pub const featureSetDefaultSymbolVisibility = file_metadata.featureSetDefaultSymbolVisibility;
+    pub const featureSetEnforceProtoLimits = file_metadata.featureSetEnforceProtoLimits;
+    pub const featureSetEqual = file_metadata.featureSetEqual;
+    pub const featureSetDefaultsCount = file_metadata.featureSetDefaultsCount;
+    pub const featureSetDefaultsAt = file_metadata.featureSetDefaultsAt;
+    pub const featureSetDefaultsIndex = file_metadata.featureSetDefaultsIndex;
+    pub const featureSetDefaultsForEdition = file_metadata.featureSetDefaultsForEdition;
+    pub const featureSetDefaultsHasOverridableFeaturesForEdition = file_metadata.featureSetDefaultsHasOverridableFeaturesForEdition;
+    pub const featureSetDefaultsOverridableFeaturesForEdition = file_metadata.featureSetDefaultsOverridableFeaturesForEdition;
+    pub const featureSetDefaultsHasFixedFeaturesForEdition = file_metadata.featureSetDefaultsHasFixedFeaturesForEdition;
+    pub const featureSetDefaultsFixedFeaturesForEdition = file_metadata.featureSetDefaultsFixedFeaturesForEdition;
+    pub const featureSetDefaultsHasMinimumEdition = file_metadata.featureSetDefaultsHasMinimumEdition;
+    pub const featureSetDefaultsMinimumEdition = file_metadata.featureSetDefaultsMinimumEdition;
+    pub const featureSetDefaultsHasMaximumEdition = file_metadata.featureSetDefaultsHasMaximumEdition;
+    pub const featureSetDefaultsMaximumEdition = file_metadata.featureSetDefaultsMaximumEdition;
+    pub const featureSetEditionDefaultEdition = file_metadata.featureSetEditionDefaultEdition;
+    pub const featureSetEditionDefaultHasOverridableFeatures = file_metadata.featureSetEditionDefaultHasOverridableFeatures;
+    pub const featureSetEditionDefaultOverridableFeatures = file_metadata.featureSetEditionDefaultOverridableFeatures;
+    pub const featureSetEditionDefaultHasFixedFeatures = file_metadata.featureSetEditionDefaultHasFixedFeatures;
+    pub const featureSetEditionDefaultFixedFeatures = file_metadata.featureSetEditionDefaultFixedFeatures;
+    pub const fileFieldPresence = file_metadata.fileFieldPresence;
+    pub const fileEnumType = file_metadata.fileEnumType;
+    pub const fileRepeatedFieldEncoding = file_metadata.fileRepeatedFieldEncoding;
+    pub const fileUtf8Validation = file_metadata.fileUtf8Validation;
+    pub const fileMessageEncoding = file_metadata.fileMessageEncoding;
+    pub const fileJsonFormat = file_metadata.fileJsonFormat;
+    pub const fileOptimizeFor = file_metadata.fileOptimizeFor;
+    pub const fileJavaPackage = file_metadata.fileJavaPackage;
+    pub const fileJavaOuterClassname = file_metadata.fileJavaOuterClassname;
+    pub const fileGoPackage = file_metadata.fileGoPackage;
+    pub const fileJavaMultipleFiles = file_metadata.fileJavaMultipleFiles;
+    pub const fileJavaStringCheckUtf8 = file_metadata.fileJavaStringCheckUtf8;
+    pub const fileJavaGenerateEqualsAndHash = file_metadata.fileJavaGenerateEqualsAndHash;
+    pub const fileCcEnableArenas = file_metadata.fileCcEnableArenas;
+    pub const fileObjcClassPrefix = file_metadata.fileObjcClassPrefix;
+    pub const fileCsharpNamespace = file_metadata.fileCsharpNamespace;
+    pub const fileSwiftPrefix = file_metadata.fileSwiftPrefix;
+    pub const filePhpClassPrefix = file_metadata.filePhpClassPrefix;
+    pub const filePhpNamespace = file_metadata.filePhpNamespace;
+    pub const filePhpMetadataNamespace = file_metadata.filePhpMetadataNamespace;
+    pub const fileRubyPackage = file_metadata.fileRubyPackage;
+    pub const fileCcGenericServices = file_metadata.fileCcGenericServices;
+    pub const fileJavaGenericServices = file_metadata.fileJavaGenericServices;
+    pub const filePyGenericServices = file_metadata.filePyGenericServices;
+    pub const fileEnforceNamingStyle = file_metadata.fileEnforceNamingStyle;
+    pub const fileDefaultSymbolVisibility = file_metadata.fileDefaultSymbolVisibility;
+    pub const fileEnforceProtoLimits = file_metadata.fileEnforceProtoLimits;
+    pub const fileOptions = file_metadata.fileOptions;
+    pub const fileIsPlaceholder = file_metadata.fileIsPlaceholder;
+    pub const sourceLocation = file_metadata.sourceLocation;
+    pub const sourceLocationExists = file_metadata.sourceLocationExists;
+    pub const sourceLocationCount = file_metadata.sourceLocationCount;
+    pub const sourceLocationAt = file_metadata.sourceLocationAt;
+    pub const sourceLocationIndex = file_metadata.sourceLocationIndex;
+    pub const sourceLocationPath = file_metadata.sourceLocationPath;
+    pub const sourceLocationPathCount = file_metadata.sourceLocationPathCount;
+    pub const sourceLocationPathAt = file_metadata.sourceLocationPathAt;
+    pub const sourceLocationPathIndex = file_metadata.sourceLocationPathIndex;
+    pub const sourceLocationSpan = file_metadata.sourceLocationSpan;
+    pub const sourceLocationSpanCount = file_metadata.sourceLocationSpanCount;
+    pub const sourceLocationSpanAt = file_metadata.sourceLocationSpanAt;
+    pub const sourceLocationSpanIndex = file_metadata.sourceLocationSpanIndex;
+    pub const sourceLocationStartLine = file_metadata.sourceLocationStartLine;
+    pub const sourceLocationStartColumn = file_metadata.sourceLocationStartColumn;
+    pub const sourceLocationEndLine = file_metadata.sourceLocationEndLine;
+    pub const sourceLocationEndColumn = file_metadata.sourceLocationEndColumn;
+    pub const sourceLocationHasLeadingComments = file_metadata.sourceLocationHasLeadingComments;
+    pub const sourceLocationLeadingComments = file_metadata.sourceLocationLeadingComments;
+    pub const sourceLocationHasTrailingComments = file_metadata.sourceLocationHasTrailingComments;
+    pub const sourceLocationTrailingComments = file_metadata.sourceLocationTrailingComments;
+    pub const sourceLocationLeadingDetachedCommentCount = file_metadata.sourceLocationLeadingDetachedCommentCount;
+    pub const sourceLocationLeadingDetachedCommentAt = file_metadata.sourceLocationLeadingDetachedCommentAt;
+    pub const sourceLocationLeadingDetachedCommentIndex = file_metadata.sourceLocationLeadingDetachedCommentIndex;
+    pub const generatedAnnotation = file_metadata.generatedAnnotation;
+    pub const generatedAnnotationExists = file_metadata.generatedAnnotationExists;
+    pub const generatedAnnotationCount = file_metadata.generatedAnnotationCount;
+    pub const generatedAnnotationAt = file_metadata.generatedAnnotationAt;
+    pub const generatedAnnotationIndex = file_metadata.generatedAnnotationIndex;
+    pub const generatedAnnotationPath = file_metadata.generatedAnnotationPath;
+    pub const generatedAnnotationPathCount = file_metadata.generatedAnnotationPathCount;
+    pub const generatedAnnotationPathAt = file_metadata.generatedAnnotationPathAt;
+    pub const generatedAnnotationPathIndex = file_metadata.generatedAnnotationPathIndex;
+    pub const generatedAnnotationHasSourceFile = file_metadata.generatedAnnotationHasSourceFile;
+    pub const generatedAnnotationSourceFile = file_metadata.generatedAnnotationSourceFile;
+    pub const generatedAnnotationHasBegin = file_metadata.generatedAnnotationHasBegin;
+    pub const generatedAnnotationBegin = file_metadata.generatedAnnotationBegin;
+    pub const generatedAnnotationHasEnd = file_metadata.generatedAnnotationHasEnd;
+    pub const generatedAnnotationEnd = file_metadata.generatedAnnotationEnd;
+    pub const generatedAnnotationHasSemantic = file_metadata.generatedAnnotationHasSemantic;
+    pub const generatedAnnotationSemantic = file_metadata.generatedAnnotationSemantic;
+    pub const fileImport = file_metadata.fileImport;
+    pub const importPath = file_metadata.importPath;
+    pub const importKind = file_metadata.importKind;
+    pub const importIsPublic = file_metadata.importIsPublic;
+    pub const importIsWeak = file_metadata.importIsWeak;
+    pub const importIsOption = file_metadata.importIsOption;
+    pub const fileHasMissingWeakImport = file_metadata.fileHasMissingWeakImport;
+    pub const fileMissingWeakImportCount = file_metadata.fileMissingWeakImportCount;
+    pub const fileMissingWeakImportAt = file_metadata.fileMissingWeakImportAt;
+    pub const fileMissingWeakImportIndex = file_metadata.fileMissingWeakImportIndex;
+    pub const fileImportCount = file_metadata.fileImportCount;
+    pub const fileImportAt = file_metadata.fileImportAt;
+    pub const fileImportIndex = file_metadata.fileImportIndex;
+    pub const fileDependencyCount = file_metadata.fileDependencyCount;
+    pub const fileDependency = file_metadata.fileDependency;
+    pub const fileDependencyIndex = file_metadata.fileDependencyIndex;
+    pub const filePublicDependencyCount = file_metadata.filePublicDependencyCount;
+    pub const filePublicDependency = file_metadata.filePublicDependency;
+    pub const filePublicDependencyIndex = file_metadata.filePublicDependencyIndex;
+    pub const fileWeakDependencyCount = file_metadata.fileWeakDependencyCount;
+    pub const fileWeakDependency = file_metadata.fileWeakDependency;
+    pub const fileWeakDependencyIndex = file_metadata.fileWeakDependencyIndex;
+    pub const fileOptionDependencyCount = file_metadata.fileOptionDependencyCount;
+    pub const fileOptionDependency = file_metadata.fileOptionDependency;
+    pub const fileOptionDependencyIndex = file_metadata.fileOptionDependencyIndex;
+    pub const fileMessageCount = file_metadata.fileMessageCount;
+    pub const fileMessageAt = file_metadata.fileMessageAt;
+    pub const fileMessage = file_metadata.fileMessage;
+    pub const fileMessageIndex = file_metadata.fileMessageIndex;
+    pub const fileMessageDeep = file_metadata.fileMessageDeep;
+    pub const fileEnumCount = file_metadata.fileEnumCount;
+    pub const fileEnumAt = file_metadata.fileEnumAt;
+    pub const fileEnum = file_metadata.fileEnum;
+    pub const fileEnumIndex = file_metadata.fileEnumIndex;
+    pub const fileEnumValue = file_metadata.fileEnumValue;
+    pub const fileEnumDeep = file_metadata.fileEnumDeep;
+    pub const fileServiceCount = file_metadata.fileServiceCount;
+    pub const fileServiceAt = file_metadata.fileServiceAt;
+    pub const fileServiceIndex = file_metadata.fileServiceIndex;
+    pub const fileExtensionCount = file_metadata.fileExtensionCount;
+    pub const fileExtensionAt = file_metadata.fileExtensionAt;
+    pub const fileExtension = file_metadata.fileExtension;
+    pub const fileExtensionByLowercaseName = file_metadata.fileExtensionByLowercaseName;
+    pub const fileExtensionByCamelcaseName = file_metadata.fileExtensionByCamelcaseName;
+    pub const fileExtensionIndex = file_metadata.fileExtensionIndex;
+    pub const fileCanSee = file_metadata.fileCanSee;
+    pub const fileContainingSymbol = file_metadata.fileContainingSymbol;
+    pub const importChain = file_metadata.importChain;
+    pub const importChainByPath = file_metadata.importChainByPath;
+    pub const importChainLength = file_metadata.importChainLength;
+    pub const importChainPathAt = file_metadata.importChainPathAt;
+    pub const importChainPathIndex = file_metadata.importChainPathIndex;
+    pub const importChainPaths = file_metadata.importChainPaths;
+    pub const message = descriptor_metadata.message;
+    pub const messageName = descriptor_metadata.messageName;
+    pub const messageIsDeprecated = descriptor_metadata.messageIsDeprecated;
+    pub const messageIsPlaceholder = descriptor_metadata.messageIsPlaceholder;
+    pub const messageNoStandardDescriptorAccessor = descriptor_metadata.messageNoStandardDescriptorAccessor;
+    pub const messageDeprecatedLegacyJsonFieldConflicts = descriptor_metadata.messageDeprecatedLegacyJsonFieldConflicts;
+    pub const messageIsMapEntry = descriptor_metadata.messageIsMapEntry;
+    pub const messageIsMessageSetWireFormat = descriptor_metadata.messageIsMessageSetWireFormat;
+    pub const messageOptions = descriptor_metadata.messageOptions;
+    pub const messageHasExplicitFeatures = descriptor_metadata.messageHasExplicitFeatures;
+    pub const messageExplicitFeatures = descriptor_metadata.messageExplicitFeatures;
+    pub const messageFullName = descriptor_metadata.messageFullName;
+    pub const messageWellKnownType = descriptor_metadata.messageWellKnownType;
+    pub const messageIsWellKnownType = descriptor_metadata.messageIsWellKnownType;
+    pub const messageIndex = descriptor_metadata.messageIndex;
+    pub const messageContainingType = descriptor_metadata.messageContainingType;
+    pub const fileOfMessage = descriptor_metadata.fileOfMessage;
+    pub const messageContainingFile = descriptor_metadata.messageContainingFile;
+    pub const messageFieldCount = descriptor_metadata.messageFieldCount;
+    pub const messageFieldAt = descriptor_metadata.messageFieldAt;
+    pub const fieldIndex = descriptor_metadata.fieldIndex;
+    pub const messageFieldIndex = descriptor_metadata.messageFieldIndex;
+    pub const messageExtensionCount = descriptor_metadata.messageExtensionCount;
+    pub const messageExtensionAt = descriptor_metadata.messageExtensionAt;
+    pub const messageExtension = descriptor_metadata.messageExtension;
+    pub const messageExtensionByLowercaseName = descriptor_metadata.messageExtensionByLowercaseName;
+    pub const messageExtensionByCamelcaseName = descriptor_metadata.messageExtensionByCamelcaseName;
+    pub const messageExtensionIndex = descriptor_metadata.messageExtensionIndex;
+    pub const messageOneofCount = descriptor_metadata.messageOneofCount;
+    pub const messageRealOneofCount = descriptor_metadata.messageRealOneofCount;
+    pub const messageOneofAt = descriptor_metadata.messageOneofAt;
+    pub const messageRealOneofAt = descriptor_metadata.messageRealOneofAt;
+    pub const oneofIndex = descriptor_metadata.oneofIndex;
+    pub const messageOneofIndex = descriptor_metadata.messageOneofIndex;
+    pub const realOneofIndex = descriptor_metadata.realOneofIndex;
+    pub const messageRealOneofIndex = descriptor_metadata.messageRealOneofIndex;
+    pub const messageNestedMessageCount = descriptor_metadata.messageNestedMessageCount;
+    pub const messageNestedMessageAt = descriptor_metadata.messageNestedMessageAt;
+    pub const messageNestedMessage = descriptor_metadata.messageNestedMessage;
+    pub const messageNestedMessageIndex = descriptor_metadata.messageNestedMessageIndex;
+    pub const messageNestedMessageDeep = descriptor_metadata.messageNestedMessageDeep;
+    pub const messageNestedEnumCount = descriptor_metadata.messageNestedEnumCount;
+    pub const messageNestedEnumAt = descriptor_metadata.messageNestedEnumAt;
+    pub const messageNestedEnum = descriptor_metadata.messageNestedEnum;
+    pub const messageNestedEnumIndex = descriptor_metadata.messageNestedEnumIndex;
+    pub const messageNestedEnumValue = descriptor_metadata.messageNestedEnumValue;
+    pub const messageNestedEnumDeep = descriptor_metadata.messageNestedEnumDeep;
+    pub const enumeration = descriptor_metadata.enumeration;
+    pub const enumName = descriptor_metadata.enumName;
+    pub const enumIsDeprecated = descriptor_metadata.enumIsDeprecated;
+    pub const enumIsPlaceholder = descriptor_metadata.enumIsPlaceholder;
+    pub const enumDeprecatedLegacyJsonFieldConflicts = descriptor_metadata.enumDeprecatedLegacyJsonFieldConflicts;
+    pub const enumOptions = descriptor_metadata.enumOptions;
+    pub const enumHasExplicitFeatures = descriptor_metadata.enumHasExplicitFeatures;
+    pub const enumExplicitFeatures = descriptor_metadata.enumExplicitFeatures;
+    pub const enumFullName = descriptor_metadata.enumFullName;
+    pub const enumIndex = descriptor_metadata.enumIndex;
+    pub const enumContainingType = descriptor_metadata.enumContainingType;
+    pub const fileOfEnum = descriptor_metadata.fileOfEnum;
+    pub const enumContainingFile = descriptor_metadata.enumContainingFile;
+    pub const enumValueName = descriptor_metadata.enumValueName;
+    pub const enumValueNumber = descriptor_metadata.enumValueNumber;
+    pub const enumValueIsDeprecated = descriptor_metadata.enumValueIsDeprecated;
+    pub const enumValueIsDebugRedacted = descriptor_metadata.enumValueIsDebugRedacted;
+    pub const enumValueOptions = descriptor_metadata.enumValueOptions;
+    pub const enumValueHasFeatureSupport = descriptor_metadata.enumValueHasFeatureSupport;
+    pub const enumValueFeatureSupport = descriptor_metadata.enumValueFeatureSupport;
+    pub const featureSupportHasEditionIntroduced = descriptor_metadata.featureSupportHasEditionIntroduced;
+    pub const featureSupportEditionIntroduced = descriptor_metadata.featureSupportEditionIntroduced;
+    pub const featureSupportHasEditionDeprecated = descriptor_metadata.featureSupportHasEditionDeprecated;
+    pub const featureSupportEditionDeprecated = descriptor_metadata.featureSupportEditionDeprecated;
+    pub const featureSupportHasDeprecationWarning = descriptor_metadata.featureSupportHasDeprecationWarning;
+    pub const featureSupportDeprecationWarning = descriptor_metadata.featureSupportDeprecationWarning;
+    pub const featureSupportHasEditionRemoved = descriptor_metadata.featureSupportHasEditionRemoved;
+    pub const featureSupportEditionRemoved = descriptor_metadata.featureSupportEditionRemoved;
+    pub const featureSupportHasRemovalError = descriptor_metadata.featureSupportHasRemovalError;
+    pub const featureSupportRemovalError = descriptor_metadata.featureSupportRemovalError;
+    pub const enumValueHasExplicitFeatures = descriptor_metadata.enumValueHasExplicitFeatures;
+    pub const enumValueExplicitFeatures = descriptor_metadata.enumValueExplicitFeatures;
+    pub const enumValueFullName = descriptor_metadata.enumValueFullName;
+    pub const enumValueContainingEnum = descriptor_metadata.enumValueContainingEnum;
+    pub const enumValueType = descriptor_metadata.enumValueType;
+    pub const enumValueDirectContainingEnum = descriptor_metadata.enumValueDirectContainingEnum;
+    pub const enumValueContainingFile = descriptor_metadata.enumValueContainingFile;
+    pub const enumValueFile = descriptor_metadata.enumValueFile;
+    pub const enumValueDirectIndex = descriptor_metadata.enumValueDirectIndex;
+    pub const enumValueDirectFullName = descriptor_metadata.enumValueDirectFullName;
+    pub const enumValueCount = descriptor_metadata.enumValueCount;
+    pub const enumValueAt = descriptor_metadata.enumValueAt;
+    pub const enumValueIndex = descriptor_metadata.enumValueIndex;
+    pub const service = descriptor_metadata.service;
+    pub const methodByFullName = descriptor_metadata.methodByFullName;
+    pub const serviceName = descriptor_metadata.serviceName;
+    pub const serviceIsDeprecated = descriptor_metadata.serviceIsDeprecated;
+    pub const serviceOptions = descriptor_metadata.serviceOptions;
+    pub const serviceHasExplicitFeatures = descriptor_metadata.serviceHasExplicitFeatures;
+    pub const serviceExplicitFeatures = descriptor_metadata.serviceExplicitFeatures;
+    pub const fileService = descriptor_metadata.fileService;
+    pub const serviceFullName = descriptor_metadata.serviceFullName;
+    pub const fileOfService = descriptor_metadata.fileOfService;
+    pub const serviceContainingFile = descriptor_metadata.serviceContainingFile;
+    pub const serviceIndex = descriptor_metadata.serviceIndex;
+    pub const methodName = descriptor_metadata.methodName;
+    pub const methodIsDeprecated = descriptor_metadata.methodIsDeprecated;
+    pub const methodOptions = descriptor_metadata.methodOptions;
+    pub const methodIdempotencyLevel = descriptor_metadata.methodIdempotencyLevel;
+    pub const methodHasExplicitFeatures = descriptor_metadata.methodHasExplicitFeatures;
+    pub const methodExplicitFeatures = descriptor_metadata.methodExplicitFeatures;
+    pub const methodFullName = descriptor_metadata.methodFullName;
+    pub const methodDirectFullName = descriptor_metadata.methodDirectFullName;
+    pub const methodContainingService = descriptor_metadata.methodContainingService;
+    pub const methodService = descriptor_metadata.methodService;
+    pub const methodContainingFile = descriptor_metadata.methodContainingFile;
+    pub const methodFile = descriptor_metadata.methodFile;
+    pub const serviceMethodCount = descriptor_metadata.serviceMethodCount;
+    pub const serviceMethodAt = descriptor_metadata.serviceMethodAt;
+    pub const methodIndex = descriptor_metadata.methodIndex;
+    pub const serviceMethodIndex = descriptor_metadata.serviceMethodIndex;
+    pub const methodDirectIndex = descriptor_metadata.methodDirectIndex;
+    pub const methodByName = descriptor_metadata.methodByName;
+    pub const methodInputTypeName = descriptor_metadata.methodInputTypeName;
+    pub const methodOutputTypeName = descriptor_metadata.methodOutputTypeName;
+    pub const methodInputType = descriptor_metadata.methodInputType;
+    pub const methodOutputType = descriptor_metadata.methodOutputType;
+    pub const methodDirectInputType = descriptor_metadata.methodDirectInputType;
+    pub const methodDirectOutputType = descriptor_metadata.methodDirectOutputType;
+    pub const methodClientStreaming = descriptor_metadata.methodClientStreaming;
+    pub const methodServerStreaming = descriptor_metadata.methodServerStreaming;
+    pub const newMessage = descriptor_metadata.newMessage;
+    pub const newMessageForField = descriptor_metadata.newMessageForField;
+    pub const newMessageForFieldName = descriptor_metadata.newMessageForFieldName;
+    pub const newGroupForField = descriptor_metadata.newGroupForField;
+    pub const newGroupForFieldName = descriptor_metadata.newGroupForFieldName;
+    pub const fieldByName = descriptor_metadata.fieldByName;
+    pub const fieldByFullName = descriptor_metadata.fieldByFullName;
+    pub const fieldByLowercaseName = descriptor_metadata.fieldByLowercaseName;
+    pub const fieldByCamelcaseName = descriptor_metadata.fieldByCamelcaseName;
+    pub const fieldName = descriptor_metadata.fieldName;
+    pub const fieldLowercaseName = descriptor_metadata.fieldLowercaseName;
+    pub const fieldCamelcaseName = descriptor_metadata.fieldCamelcaseName;
+    pub const fieldIsDeprecated = descriptor_metadata.fieldIsDeprecated;
+    pub const fieldIsDebugRedacted = descriptor_metadata.fieldIsDebugRedacted;
+    pub const fieldCType = descriptor_metadata.fieldCType;
+    pub const fieldJSType = descriptor_metadata.fieldJSType;
+    pub const fieldRetention = descriptor_metadata.fieldRetention;
+    pub const fieldTargetCount = descriptor_metadata.fieldTargetCount;
+    pub const fieldTargetAt = descriptor_metadata.fieldTargetAt;
+    pub const fieldTargetIndex = descriptor_metadata.fieldTargetIndex;
+    pub const fieldIsWeak = descriptor_metadata.fieldIsWeak;
+    pub const fieldIsLazy = descriptor_metadata.fieldIsLazy;
+    pub const fieldIsUnverifiedLazy = descriptor_metadata.fieldIsUnverifiedLazy;
+    pub const fieldOptions = descriptor_metadata.fieldOptions;
+    pub const fieldFullName = descriptor_metadata.fieldFullName;
+    pub const fieldDirectFullName = descriptor_metadata.fieldDirectFullName;
+    pub const extensionFullName = descriptor_metadata.extensionFullName;
+    pub const fieldNumber = descriptor_metadata.fieldNumber;
+    pub const fieldCardinality = descriptor_metadata.fieldCardinality;
+    pub const fieldKind = descriptor_metadata.fieldKind;
+    pub const fieldCppType = descriptor_metadata.fieldCppType;
+    pub const fieldDeclaredTypeName = descriptor_metadata.fieldDeclaredTypeName;
+    pub const fieldCppTypeName = descriptor_metadata.fieldCppTypeName;
+    pub const fieldWireType = descriptor_metadata.fieldWireType;
+    pub const fieldEncodedWireType = descriptor_metadata.fieldEncodedWireType;
+    pub const fieldIsScalar = descriptor_metadata.fieldIsScalar;
+    pub const fieldScalarType = descriptor_metadata.fieldScalarType;
+    pub const fieldScalarTypeName = descriptor_metadata.fieldScalarTypeName;
+    pub const fieldIsMessage = descriptor_metadata.fieldIsMessage;
+    pub const fieldIsEnum = descriptor_metadata.fieldIsEnum;
+    pub const fieldIsGroup = descriptor_metadata.fieldIsGroup;
+    pub const fieldTypeName = descriptor_metadata.fieldTypeName;
+    pub const fieldMessageType = descriptor_metadata.fieldMessageType;
+    pub const fieldGroupType = descriptor_metadata.fieldGroupType;
+    pub const fieldDirectMessageType = descriptor_metadata.fieldDirectMessageType;
+    pub const fieldDirectGroupType = descriptor_metadata.fieldDirectGroupType;
+    pub const fieldEnumType = descriptor_metadata.fieldEnumType;
+    pub const fieldDirectEnumType = descriptor_metadata.fieldDirectEnumType;
+    pub const fieldHasOneof = descriptor_metadata.fieldHasOneof;
+    pub const fieldOneofName = descriptor_metadata.fieldOneofName;
+    pub const fieldContainingOneof = descriptor_metadata.fieldContainingOneof;
+    pub const fieldRealContainingOneof = descriptor_metadata.fieldRealContainingOneof;
+    pub const fieldIndexInOneof = descriptor_metadata.fieldIndexInOneof;
+    pub const fieldIsExtension = descriptor_metadata.fieldIsExtension;
+    pub const fieldExtendeeName = descriptor_metadata.fieldExtendeeName;
+    pub const fieldExtendeeType = descriptor_metadata.fieldExtendeeType;
+    pub const fieldContainingType = descriptor_metadata.fieldContainingType;
+    pub const fieldDirectContainingType = descriptor_metadata.fieldDirectContainingType;
+    pub const fieldContainingFile = descriptor_metadata.fieldContainingFile;
+    pub const fieldDirectContainingFile = descriptor_metadata.fieldDirectContainingFile;
+    pub const fieldExtensionScope = descriptor_metadata.fieldExtensionScope;
+    pub const fieldHasExtensionScope = descriptor_metadata.fieldHasExtensionScope;
+    pub const fieldByJsonName = descriptor_metadata.fieldByJsonName;
+    pub const fieldJsonName = descriptor_metadata.fieldJsonName;
+    pub const fieldHasExplicitJsonName = descriptor_metadata.fieldHasExplicitJsonName;
+    pub const fieldExplicitJsonName = descriptor_metadata.fieldExplicitJsonName;
+    pub const fieldHasPresence = descriptor_metadata.fieldHasPresence;
+    pub const fieldPresence = descriptor_metadata.fieldPresence;
+    pub const fieldIsRequired = descriptor_metadata.fieldIsRequired;
+    pub const fieldIsOptional = descriptor_metadata.fieldIsOptional;
+    pub const fieldHasOptionalKeyword = descriptor_metadata.fieldHasOptionalKeyword;
+    pub const fieldIsRepeated = descriptor_metadata.fieldIsRepeated;
+    pub const fieldIsSingular = descriptor_metadata.fieldIsSingular;
+    pub const fieldIsProto3Optional = descriptor_metadata.fieldIsProto3Optional;
+    pub const fieldHasDefaultValue = descriptor_metadata.fieldHasDefaultValue;
+    pub const fieldExplicitDefaultValue = descriptor_metadata.fieldExplicitDefaultValue;
+    pub const fieldEditionDefaultCount = descriptor_metadata.fieldEditionDefaultCount;
+    pub const fieldEditionDefaultAt = descriptor_metadata.fieldEditionDefaultAt;
+    pub const fieldEditionDefaultIndex = descriptor_metadata.fieldEditionDefaultIndex;
+    pub const fieldEditionDefaultEdition = descriptor_metadata.fieldEditionDefaultEdition;
+    pub const fieldEditionDefaultValue = descriptor_metadata.fieldEditionDefaultValue;
+    pub const fieldDefaultValue = descriptor_metadata.fieldDefaultValue;
+    pub const fieldDefaultInt32 = descriptor_metadata.fieldDefaultInt32;
+    pub const fieldDefaultInt64 = descriptor_metadata.fieldDefaultInt64;
+    pub const fieldDefaultUInt32 = descriptor_metadata.fieldDefaultUInt32;
+    pub const fieldDefaultUInt64 = descriptor_metadata.fieldDefaultUInt64;
+    pub const fieldDefaultFloat = descriptor_metadata.fieldDefaultFloat;
+    pub const fieldDefaultDouble = descriptor_metadata.fieldDefaultDouble;
+    pub const fieldDefaultBool = descriptor_metadata.fieldDefaultBool;
+    pub const fieldDefaultString = descriptor_metadata.fieldDefaultString;
+    pub const fieldDefaultBytes = descriptor_metadata.fieldDefaultBytes;
+    pub const defaultValueTag = descriptor_metadata.defaultValueTag;
+    pub const defaultValueInt32 = descriptor_metadata.defaultValueInt32;
+    pub const defaultValueInt64 = descriptor_metadata.defaultValueInt64;
+    pub const defaultValueUInt32 = descriptor_metadata.defaultValueUInt32;
+    pub const defaultValueUInt64 = descriptor_metadata.defaultValueUInt64;
+    pub const defaultValueFloat = descriptor_metadata.defaultValueFloat;
+    pub const defaultValueDouble = descriptor_metadata.defaultValueDouble;
+    pub const defaultValueBool = descriptor_metadata.defaultValueBool;
+    pub const defaultValueString = descriptor_metadata.defaultValueString;
+    pub const defaultValueBytes = descriptor_metadata.defaultValueBytes;
+    pub const defaultValueEnumNumber = descriptor_metadata.defaultValueEnumNumber;
+    pub const fieldDefaultEnumValue = descriptor_metadata.fieldDefaultEnumValue;
+    pub const fieldDefaultEnumName = descriptor_metadata.fieldDefaultEnumName;
+    pub const fieldHasFeatureSupport = descriptor_metadata.fieldHasFeatureSupport;
+    pub const fieldFeatureSupport = descriptor_metadata.fieldFeatureSupport;
+    pub const fieldHasExplicitFeatures = descriptor_metadata.fieldHasExplicitFeatures;
+    pub const fieldExplicitFeatures = descriptor_metadata.fieldExplicitFeatures;
+    pub const fieldIsMap = descriptor_metadata.fieldIsMap;
+    pub const fieldMapKeyType = descriptor_metadata.fieldMapKeyType;
+    pub const fieldMapValueKind = descriptor_metadata.fieldMapValueKind;
+    pub const fieldIsRepeatedLike = descriptor_metadata.fieldIsRepeatedLike;
+    pub const fieldIsPackable = descriptor_metadata.fieldIsPackable;
+    pub const fieldHasPackedOverride = descriptor_metadata.fieldHasPackedOverride;
+    pub const fieldPackedOverride = descriptor_metadata.fieldPackedOverride;
+    pub const fieldIsPacked = descriptor_metadata.fieldIsPacked;
+    pub const fieldUtf8Validation = descriptor_metadata.fieldUtf8Validation;
+    pub const fieldMessageEncoding = descriptor_metadata.fieldMessageEncoding;
+    pub const optionCount = descriptor_metadata.optionCount;
+    pub const optionAt = descriptor_metadata.optionAt;
+    pub const optionIndex = descriptor_metadata.optionIndex;
+    pub const optionName = descriptor_metadata.optionName;
+    pub const optionLeafName = descriptor_metadata.optionLeafName;
+    pub const optionRawValue = descriptor_metadata.optionRawValue;
+    pub const optionValueTag = descriptor_metadata.optionValueTag;
+    pub const optionValueBool = descriptor_metadata.optionValueBool;
+    pub const optionValueIdentifier = descriptor_metadata.optionValueIdentifier;
+    pub const optionValueString = descriptor_metadata.optionValueString;
+    pub const optionValueInteger = descriptor_metadata.optionValueInteger;
+    pub const optionValueUnsignedInteger = descriptor_metadata.optionValueUnsignedInteger;
+    pub const optionValueFloat = descriptor_metadata.optionValueFloat;
+    pub const optionValueAggregate = descriptor_metadata.optionValueAggregate;
+    pub const optionValue = descriptor_metadata.optionValue;
+    pub const optionBool = descriptor_metadata.optionBool;
+    pub const optionIdentifier = descriptor_metadata.optionIdentifier;
+    pub const optionString = descriptor_metadata.optionString;
+    pub const optionInteger = descriptor_metadata.optionInteger;
+    pub const optionUnsignedInteger = descriptor_metadata.optionUnsignedInteger;
+    pub const optionFloat = descriptor_metadata.optionFloat;
+    pub const optionAggregate = descriptor_metadata.optionAggregate;
+    pub const fieldByNumber = descriptor_metadata.fieldByNumber;
+    pub const extension = descriptor_metadata.extension;
+    pub const extensionForMessage = descriptor_metadata.extensionForMessage;
+    pub const fileContainingExtension = descriptor_metadata.fileContainingExtension;
+    pub const fileContainingExtensionByName = descriptor_metadata.fileContainingExtensionByName;
+    pub const extensionsForMessage = descriptor_metadata.extensionsForMessage;
+    pub const extensionCountForMessage = descriptor_metadata.extensionCountForMessage;
+    pub const extensionAtForMessage = descriptor_metadata.extensionAtForMessage;
+    pub const extensionIndexForMessage = descriptor_metadata.extensionIndexForMessage;
+    pub const extensionByName = descriptor_metadata.extensionByName;
+    pub const extensionByNameForMessage = descriptor_metadata.extensionByNameForMessage;
+    pub const extensionByPrintableNameForMessage = descriptor_metadata.extensionByPrintableNameForMessage;
+    pub const fileOfExtension = descriptor_metadata.fileOfExtension;
+    pub const extensionContainingFile = descriptor_metadata.extensionContainingFile;
+    pub const oneofByName = descriptor_metadata.oneofByName;
+    pub const oneofByFullName = descriptor_metadata.oneofByFullName;
+    pub const oneofName = descriptor_metadata.oneofName;
+    pub const oneofOptions = descriptor_metadata.oneofOptions;
+    pub const oneofHasExplicitFeatures = descriptor_metadata.oneofHasExplicitFeatures;
+    pub const oneofExplicitFeatures = descriptor_metadata.oneofExplicitFeatures;
+    pub const oneofIsSynthetic = descriptor_metadata.oneofIsSynthetic;
+    pub const oneofIsReal = descriptor_metadata.oneofIsReal;
+    pub const oneofFullName = descriptor_metadata.oneofFullName;
+    pub const oneofDirectFullName = descriptor_metadata.oneofDirectFullName;
+    pub const oneofContainingType = descriptor_metadata.oneofContainingType;
+    pub const oneofDirectContainingType = descriptor_metadata.oneofDirectContainingType;
+    pub const oneofContainingFile = descriptor_metadata.oneofContainingFile;
+    pub const oneofDirectContainingFile = descriptor_metadata.oneofDirectContainingFile;
+    pub const oneofDirectIndex = descriptor_metadata.oneofDirectIndex;
+    pub const oneofFields = descriptor_metadata.oneofFields;
+    pub const oneofDescriptorFields = descriptor_metadata.oneofDescriptorFields;
+    pub const oneofFieldCount = descriptor_metadata.oneofFieldCount;
+    pub const oneofDescriptorFieldCount = descriptor_metadata.oneofDescriptorFieldCount;
+    pub const oneofFieldAt = descriptor_metadata.oneofFieldAt;
+    pub const oneofDescriptorFieldAt = descriptor_metadata.oneofDescriptorFieldAt;
+    pub const oneofFieldIndex = descriptor_metadata.oneofFieldIndex;
+    pub const oneofDescriptorFieldIndex = descriptor_metadata.oneofDescriptorFieldIndex;
+    pub const enumValueByName = descriptor_metadata.enumValueByName;
+    pub const enumValueByFullName = descriptor_metadata.enumValueByFullName;
+    pub const enumValueByNumber = descriptor_metadata.enumValueByNumber;
+    pub const enumValuesByNumber = descriptor_metadata.enumValuesByNumber;
+    pub const enumValueCountByNumber = descriptor_metadata.enumValueCountByNumber;
+    pub const enumValueAtByNumber = descriptor_metadata.enumValueAtByNumber;
+    pub const enumValueIndexByNumber = descriptor_metadata.enumValueIndexByNumber;
+    pub const enumAllowAlias = descriptor_metadata.enumAllowAlias;
+    pub const enumType = descriptor_metadata.enumType;
+    pub const enumReservedName = descriptor_metadata.enumReservedName;
+    pub const enumReservedNameCount = descriptor_metadata.enumReservedNameCount;
+    pub const enumReservedNameAt = descriptor_metadata.enumReservedNameAt;
+    pub const enumReservedNameIndex = descriptor_metadata.enumReservedNameIndex;
+    pub const enumReservedNumber = descriptor_metadata.enumReservedNumber;
+    pub const enumReservedRange = descriptor_metadata.enumReservedRange;
+    pub const enumReservedRangeCount = descriptor_metadata.enumReservedRangeCount;
+    pub const enumReservedRangeAt = descriptor_metadata.enumReservedRangeAt;
+    pub const enumReservedRangeIndex = descriptor_metadata.enumReservedRangeIndex;
+    pub const reservedRangeStart = descriptor_metadata.reservedRangeStart;
+    pub const reservedRangeHasExplicitEnd = descriptor_metadata.reservedRangeHasExplicitEnd;
+    pub const reservedRangeExplicitEnd = descriptor_metadata.reservedRangeExplicitEnd;
+    pub const reservedRangeEnd = descriptor_metadata.reservedRangeEnd;
+    pub const messageReservedRangeEnd = descriptor_metadata.messageReservedRangeEnd;
+    pub const reservedRangeContains = descriptor_metadata.reservedRangeContains;
+    pub const messageReservedRangeContains = descriptor_metadata.messageReservedRangeContains;
 
     pub fn enumForField(self: Reflection, message_descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!*const schema.EnumDescriptor {
         return try self.enumForKind(message_descriptor, field, field.kind);
     }
 
     fn enumForKind(self: Reflection, message_descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor, kind: schema.FieldKind) Error!*const schema.EnumDescriptor {
-        const enum_name, const declared_enum = switch (kind) {
-            .enumeration => |name| .{ name, true },
-            // Imported enum references can remain in the parser's message arm
-            // until a registry-backed lookup resolves them.  Keep accepting
-            // that representation so reflection over descriptor sets behaves
-            // like C++ DescriptorPool-backed reflection.
-            .message => |name| .{ name, false },
-            else => return error.TypeMismatch,
-        };
-        const owner_file = try self.fileForFieldContext(message_descriptor, field);
-        var scope_buf: [512]u8 = undefined;
-        const scope = fieldLookupScope(owner_file, message_descriptor, field, &scope_buf);
-        if (self.registry.lookupEnum(owner_file, enum_name, scope)) |enum_desc| return enum_desc;
-        return if (declared_enum) error.UnknownEnum else error.TypeMismatch;
+        return helpers.enumForKind(self, message_descriptor, field, kind);
     }
 
     pub fn has(_: Reflection, message_value: *const dynamic.DynamicMessage, field: *const schema.FieldDescriptor) bool {
@@ -3856,289 +2035,20 @@ pub const Reflection = struct {
     }
 
     fn messageForFieldType(self: Reflection, parent_descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor, type_name: []const u8) Error!*const schema.MessageDescriptor {
-        const owner_file = try self.fileForFieldContext(parent_descriptor, field);
-        var scope_buf: [512]u8 = undefined;
-        const scope = fieldLookupScope(owner_file, parent_descriptor, field, &scope_buf);
-        return self.registry.lookupMessage(owner_file, type_name, scope) orelse error.TypeMismatch;
+        return helpers.messageForFieldType(self, parent_descriptor, field, type_name);
     }
 
     fn fileForFieldContext(self: Reflection, message_descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!*const schema.FileDescriptor {
-        if (field.extendee != null) return self.registry.fileContainingExtension(field) orelse error.UnknownField;
-        return try self.fileOfMessage(message_descriptor);
+        return helpers.fileForFieldContext(self, message_descriptor, field);
     }
 };
 
 const helpers = @import("reflect/helpers.zig");
 const lastValue = helpers.lastValue;
 const valueMatchesScalar = helpers.valueMatchesScalar;
-const importKindCount = helpers.importKindCount;
-const importOfKindAt = helpers.importOfKindAt;
-const messageDirectlyContainsField = helpers.messageDirectlyContainsField;
-const messageDirectlyContainsOneof = helpers.messageDirectlyContainsOneof;
 const messageDirectlyContainsExtensionRange = helpers.messageDirectlyContainsExtensionRange;
-const containingMessageForMessage = helpers.containingMessageForMessage;
-const containingMessageForMessageInMessage = helpers.containingMessageForMessageInMessage;
-const containingMessageForEnum = helpers.containingMessageForEnum;
-const containingMessageForEnumInMessage = helpers.containingMessageForEnumInMessage;
-const extensionScopeMessageInFile = helpers.extensionScopeMessageInFile;
-const extensionScopeMessageInMessage = helpers.extensionScopeMessageInMessage;
 const fieldLookupScope = helpers.fieldLookupScope;
-const extensionScope = helpers.extensionScope;
-const messageScope = helpers.messageScope;
-const messageFullNameInFileAlloc = helpers.messageFullNameInFileAlloc;
-const messageFullNameInMessageAlloc = helpers.messageFullNameInMessageAlloc;
-const enumFullNameInFileAlloc = helpers.enumFullNameInFileAlloc;
-const enumFullNameInMessageAlloc = helpers.enumFullNameInMessageAlloc;
-const qualifyFileSymbolAlloc = helpers.qualifyFileSymbolAlloc;
-const startsWithPackage = helpers.startsWithPackage;
-const joinNameAlloc = helpers.joinNameAlloc;
-const exerciseReflectionCleanup = helpers.exerciseReflectionCleanup;
 
-test "reflection facade creates and edits dynamic messages" {
-    const allocator = std.testing.allocator;
-    var file = try parser.Parser.parse(allocator,
-        \\syntax = "proto3";
-        \\package demo;
-        \\message Person {
-        \\  int32 id = 1;
-        \\  string name = 2;
-        \\  repeated int32 score = 3;
-        \\  map<string, int32> counts = 4;
-        \\  oneof pick { bool active = 5; string label = 6; }
-        \\  Child child = 7;
-        \\  map<string, Child> children = 8;
-        \\}
-        \\message Child { string name = 1; }
-        \\message Other { string name = 1; }
-    );
-    defer file.deinit();
-    var reg = registry_mod.Registry.init(allocator);
-    defer reg.deinit();
-    try reg.addFile(&file);
-
-    const refl = Reflection.init(allocator, &reg);
-    const person_desc = try refl.message("demo.Person");
-    const child_desc = try refl.message("demo.Child");
-    const other_desc = try refl.message("demo.Other");
-    var synthetic_map_entry = schema.MessageDescriptor{ .name = "CountsEntry", .map_entry = true };
-    defer synthetic_map_entry.deinit(allocator);
-    try std.testing.expect(refl.messageIsMapEntry(&synthetic_map_entry));
-    try std.testing.expect(!refl.messageIsMapEntry(person_desc));
-    var msg = try refl.newMessage("demo.Person");
-    defer msg.deinit();
-
-    try refl.setInt32(&msg, "id", 7);
-    try refl.setString(&msg, "name", "Zig");
-    try refl.addInt32(&msg, "score", 10);
-    try refl.addInt32(&msg, "score", 20);
-    try refl.putStringInt32MapEntry(&msg, "counts", "red", 1);
-    try refl.setBool(&msg, "active", true);
-    try std.testing.expectEqual(@as(i32, 7), try refl.getInt32(&msg, "id"));
-    try std.testing.expectEqualStrings("Zig", try refl.getString(&msg, "name"));
-    try std.testing.expectEqual(@as(usize, 2), try refl.repeatedLen(&msg, "score"));
-    try std.testing.expectEqual(@as(i32, 20), (try refl.repeatedValue(&msg, "score", 1)).int32);
-    try std.testing.expectEqualStrings("active", refl.whichOneof(&msg, "pick").?.name);
-
-    const listed = try refl.listFields(&msg);
-    defer allocator.free(listed);
-    try std.testing.expectEqual(@as(usize, 5), listed.len);
-    try std.testing.expectEqualStrings("id", listed[0].name);
-    try std.testing.expectEqualStrings("name", listed[1].name);
-    try std.testing.expectEqualStrings("score", listed[2].name);
-    try std.testing.expectEqualStrings("counts", listed[3].name);
-    try std.testing.expectEqualStrings("active", listed[4].name);
-
-    // Reflection writes validate the dynamic value before mutating the message,
-    // matching C++ Reflection's typed setters rather than allowing an invalid
-    // FieldValue to linger until a later read or encode.
-    try std.testing.expectError(error.TypeMismatch, refl.setInt32(&msg, "name", 99));
-    try std.testing.expectEqualStrings("Zig", try refl.getString(&msg, "name"));
-    try std.testing.expectError(error.TypeMismatch, refl.addString(&msg, "score", "bad"));
-    try std.testing.expectEqual(@as(usize, 2), try refl.repeatedLen(&msg, "score"));
-    try std.testing.expectError(error.TypeMismatch, refl.putMapEntryOwned(&msg, "counts", .{ .int32 = 1 }, .{ .int32 = 2 }));
-    try std.testing.expectError(error.TypeMismatch, refl.putMapEntryOwned(&msg, "counts", .{ .string = try allocator.dupe(u8, "bad") }, .{ .string = try allocator.dupe(u8, "value") }));
-    try std.testing.expectEqual(@as(usize, 1), msg.get("counts").?.values.items.len);
-
-    const child = try allocator.create(dynamic.DynamicMessage);
-    child.* = dynamic.DynamicMessage.init(allocator, child_desc);
-    try refl.setString(child, "name", "child");
-    try refl.set(&msg, try refl.fieldByName(person_desc, "child"), .{ .message = child });
-    const other = try allocator.create(dynamic.DynamicMessage);
-    other.* = dynamic.DynamicMessage.init(allocator, other_desc);
-    try std.testing.expectError(error.TypeMismatch, refl.set(&msg, try refl.fieldByName(person_desc, "child"), .{ .message = other }));
-    const still_child = (try refl.getField(&msg, "child")).?.values.items[0].message;
-    try std.testing.expect(still_child.descriptor == child_desc);
-
-    const child_entry = try allocator.create(dynamic.DynamicMessage);
-    child_entry.* = dynamic.DynamicMessage.init(allocator, child_desc);
-    try refl.setString(child_entry, "name", "map-child");
-    try refl.putMapEntryOwned(&msg, "children", .{ .string = try allocator.dupe(u8, "ok") }, .{ .message = child_entry });
-    try std.testing.expectError(error.TypeMismatch, refl.putMapEntryOwned(&msg, "children", .{ .string = try allocator.dupe(u8, "bad") }, .{ .int32 = 1 }));
-    try std.testing.expectEqual(@as(usize, 1), msg.get("children").?.values.items.len);
-
-    try std.testing.expectError(error.TypeMismatch, refl.setBytes(&msg, "label", "not-a-string"));
-    try std.testing.expect(try refl.hasOneof(&msg, "pick"));
-    try std.testing.expectEqualStrings("active", refl.whichOneof(&msg, "pick").?.name);
-
-    try refl.setString(&msg, "label", "chosen");
-    try std.testing.expectEqualStrings("label", refl.whichOneof(&msg, "pick").?.name);
-    try std.testing.expectEqualStrings("chosen", try refl.getString(&msg, "label"));
-    try std.testing.expectEqualStrings("pick", (try refl.oneofByName(msg.descriptor, "pick")).name);
-    try std.testing.expect(try refl.clearOneof(&msg, "pick"));
-    try std.testing.expect(!(try refl.hasOneof(&msg, "pick")));
-    try std.testing.expect(refl.whichOneof(&msg, "pick") == null);
-    try std.testing.expectError(error.MissingField, refl.getString(&msg, "label"));
-    try std.testing.expect(!(try refl.clearOneof(&msg, "pick")));
-    try std.testing.expectError(error.UnknownField, refl.hasOneof(&msg, "missing"));
-    try std.testing.expectError(error.UnknownField, refl.clearOneof(&msg, "missing"));
-
-    try refl.clearField(&msg, "name");
-    try std.testing.expect(!(try refl.hasField(&msg, "name")));
-}
-
-test "reflection facade finds extension descriptors" {
-    const allocator = std.testing.allocator;
-    var file = try parser.Parser.parse(allocator,
-        \\syntax = "proto2";
-        \\package demo;
-        \\message Host { extensions 100 to max; }
-        \\extend Host { optional string note = 100; }
-        \\message Scope { extend Host { optional int32 code = 101; } }
-    );
-    defer file.deinit();
-    file.name = "extensions.proto";
-    var reg = registry_mod.Registry.init(allocator);
-    defer reg.deinit();
-    try reg.addFile(&file);
-
-    const refl = Reflection.init(allocator, &reg);
-    const host_desc = try refl.message(".demo.Host");
-    const note = try refl.extensionForMessage(host_desc, 100);
-    try std.testing.expectEqual(@as(usize, 1), refl.fileExtensionCount(&file));
-    try std.testing.expect(note == try refl.fileExtensionAt(&file, 0));
-    try std.testing.expectEqual(@as(usize, 0), try refl.fileExtensionIndex(&file, note));
-    try std.testing.expectError(error.UnknownField, refl.fileExtensionAt(&file, 9));
-    try std.testing.expect(note == try refl.extension(".demo.Host", 100));
-    try std.testing.expect(note == try refl.extensionByName(".demo.Host", ".demo.note"));
-    try std.testing.expect(note == try refl.extensionByNameForMessage(host_desc, "note"));
-    try std.testing.expectEqualStrings("extensions.proto", (try refl.fileOfExtension(note)).name);
-
-    const code = try refl.extensionByNameForMessage(host_desc, ".demo.Scope.code");
-    const scope_desc = try refl.message(".demo.Scope");
-    try std.testing.expectEqual(@as(usize, 1), refl.messageExtensionCount(scope_desc));
-    try std.testing.expect(code == try refl.messageExtensionAt(scope_desc, 0));
-    try std.testing.expectEqual(@as(usize, 0), try refl.messageExtensionIndex(scope_desc, code));
-    try std.testing.expectError(error.UnknownField, refl.messageExtensionAt(scope_desc, 9));
-    try std.testing.expectEqual(@as(usize, 0), refl.messageExtensionCount(host_desc));
-    try std.testing.expect(code == try refl.extensionForMessage(host_desc, 101));
-    try std.testing.expectEqual(@as(wire.FieldNumber, 101), code.number);
-    try std.testing.expectError(error.UnknownField, refl.extensionForMessage(host_desc, 102));
-}
-
-test "reflection exposes field edition defaults" {
-    const allocator = std.testing.allocator;
-    var file = schema.FileDescriptor.init(allocator);
-    defer file.deinit();
-    file.name = "edition-defaults.proto";
-    file.setSyntax(.proto2);
-
-    var host = schema.MessageDescriptor{ .name = "Host" };
-    var field = schema.FieldDescriptor{ .name = "presence", .number = 1, .cardinality = .optional, .kind = .{ .scalar = .int32 } };
-    try field.edition_defaults.append(allocator, .{ .edition = .legacy, .value = "EXPLICIT" });
-    try field.edition_defaults.append(allocator, .{ .edition = .proto3, .value = "IMPLICIT" });
-    try host.fields.append(allocator, field);
-    try file.messages.append(allocator, host);
-
-    var reg = registry_mod.Registry.init(allocator);
-    defer reg.deinit();
-    try reg.addFile(&file);
-
-    const refl = Reflection.init(allocator, &reg);
-    const desc = try refl.message(".Host");
-    const presence = try refl.fieldByName(desc, "presence");
-    try std.testing.expectEqual(@as(usize, 2), refl.fieldEditionDefaultCount(presence));
-    const legacy_default = try refl.fieldEditionDefaultAt(presence, 0);
-    try std.testing.expectEqual(@as(usize, 0), try refl.fieldEditionDefaultIndex(presence, legacy_default));
-    try std.testing.expectEqual(schema.Edition.legacy, refl.fieldEditionDefaultEdition(legacy_default));
-    try std.testing.expectEqualStrings("EXPLICIT", refl.fieldEditionDefaultValue(legacy_default));
-    const proto3_default = try refl.fieldEditionDefaultAt(presence, 1);
-    try std.testing.expectEqual(@as(usize, 1), try refl.fieldEditionDefaultIndex(presence, proto3_default));
-    try std.testing.expectEqual(schema.Edition.proto3, refl.fieldEditionDefaultEdition(proto3_default));
-    try std.testing.expectEqualStrings("IMPLICIT", refl.fieldEditionDefaultValue(proto3_default));
-    try std.testing.expectError(error.UnknownField, refl.fieldEditionDefaultAt(presence, 2));
-}
-
-test "reflection facade resolves files and import chains" {
-    const allocator = std.testing.allocator;
-    var leaf = try parser.Parser.parse(allocator,
-        \\syntax = "proto3";
-        \\package demo.leaf;
-        \\message User { int32 id = 1; }
-    );
-    defer leaf.deinit();
-    leaf.name = "leaf.proto";
-    var bridge = try parser.Parser.parse(allocator,
-        \\syntax = "proto3";
-        \\package demo.bridge;
-        \\import public "leaf.proto";
-        \\message Bridge {}
-    );
-    defer bridge.deinit();
-    bridge.name = "bridge.proto";
-    var app = try parser.Parser.parse(allocator,
-        \\syntax = "proto3";
-        \\package demo.app;
-        \\import "bridge.proto";
-        \\message App { demo.leaf.User user = 1; }
-    );
-    defer app.deinit();
-    app.name = "app.proto";
-
-    var reg = registry_mod.Registry.init(allocator);
-    defer reg.deinit();
-    try reg.addFile(&leaf);
-    try reg.addFile(&bridge);
-    try reg.addFile(&app);
-    try reg.validateAllFileReferences();
-
-    const refl = Reflection.init(allocator, &reg);
-    const app_file = try refl.file("app.proto");
-    const bridge_file = try refl.file("bridge.proto");
-    const leaf_file = try refl.file("leaf.proto");
-    try std.testing.expect(refl.fileCanSee(app_file, bridge_file));
-    try std.testing.expect(refl.fileCanSee(app_file, leaf_file));
-    try std.testing.expect(!refl.fileCanSee(leaf_file, app_file));
-
-    const direct = refl.importChain(app_file, bridge_file).?;
-    try std.testing.expectEqual(@as(usize, 1), refl.importChainLength(direct));
-    try std.testing.expectEqualStrings("bridge.proto", try refl.importChainPathAt(direct, 0));
-
-    const public_chain = (try refl.importChainByPath("app.proto", "leaf.proto")).?;
-    try std.testing.expectEqual(@as(usize, 2), refl.importChainLength(public_chain));
-    try std.testing.expectEqualStrings("bridge.proto", try refl.importChainPathAt(public_chain, 0));
-    try std.testing.expectEqualStrings("leaf.proto", try refl.importChainPathAt(public_chain, 1));
-    try std.testing.expectEqualStrings("leaf.proto", refl.importChainPaths(public_chain)[1]);
-    try std.testing.expectError(error.UnknownFile, refl.importChainPathAt(public_chain, 2));
-    try std.testing.expectEqual(@as(usize, 0), refl.importChainLength(refl.importChain(app_file, app_file).?));
-    try std.testing.expectError(error.UnknownFile, refl.file("missing.proto"));
-    try std.testing.expectError(error.UnknownFile, refl.importChainByPath("app.proto", "missing.proto"));
-}
-
-test "reflection facade cleans up allocation failures" {
-    const allocator = std.testing.allocator;
-    var file = try parser.Parser.parse(allocator,
-        \\syntax = "proto3";
-        \\package demo;
-        \\message Person {
-        \\  string name = 1;
-        \\  repeated string tags = 2;
-        \\  map<string, int32> counts = 3;
-        \\}
-    );
-    defer file.deinit();
-    var reg = registry_mod.Registry.init(allocator);
-    defer reg.deinit();
-    try reg.addFile(&file);
-
-    try std.testing.checkAllAllocationFailures(allocator, exerciseReflectionCleanup, .{&reg});
+test {
+    _ = @import("reflect_tests.zig");
 }

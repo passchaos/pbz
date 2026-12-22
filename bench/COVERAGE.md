@@ -425,6 +425,12 @@ above records the earlier full comparative run.
 
 ## Remaining non-goals / open audit items
 
+The [2026-12-22 scale audit](results/2026-12-22-macos-arm64-audit.md) measures
+format graphs up to 256 imported files and dynamic messages up to 1,024 fields.
+It records 12.55x faster graph preparation and 6.39x faster wide decoding
+against v0.1.1, with lower retained descriptor arena capacity. These are local
+same-runtime comparisons.
+
 These are not current full-gate blockers, but they should be revisited before
 claiming broad superiority beyond the covered workloads:
 

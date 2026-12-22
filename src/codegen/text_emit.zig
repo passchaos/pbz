@@ -435,13 +435,17 @@ pub fn writeTextParseMapField(ctx: *const CodegenContext, field: *const schema.F
         try writer.writeAll("var skip_entry = false;\n");
     }
     try cg.indent(writer, depth + 1);
+    try writer.writeAll("const expected_close: u8 = if (std.mem.endsWith(u8, line, \"{\")) '}' else '>';\n");
+    try cg.indent(writer, depth + 1);
+    try writer.writeAll("var entry_closed = false;\n");
+    try cg.indent(writer, depth + 1);
     try writer.writeAll("while (lines.next()) |raw_entry_line| {\n");
     try cg.indent(writer, depth + 2);
     try writer.writeAll("const entry_line = @This().textCleanLine(raw_entry_line, text_has_comments);\n");
     try cg.indent(writer, depth + 2);
     try writer.writeAll("if (entry_line.len == 0) continue;\n");
     try cg.indent(writer, depth + 2);
-    try writer.writeAll("if (std.mem.eql(u8, entry_line, \"}\") or std.mem.eql(u8, entry_line, \">\")) break;\n");
+    try writer.writeAll("if (std.mem.eql(u8, entry_line, \"}\") or std.mem.eql(u8, entry_line, \">\")) { if (entry_line[0] != expected_close) return error.UnexpectedToken; entry_closed = true; break; }\n");
     try cg.indent(writer, depth + 2);
     try writer.writeAll("if (@This().textFieldValue(entry_line, \"key\")) |raw_key| { entry.key = ");
     try writeTextParseValueExpr(file, field, .{ .scalar = map_type.key }, "raw_key", writer);
@@ -499,6 +503,8 @@ pub fn writeTextParseMapField(ctx: *const CodegenContext, field: *const schema.F
     try writer.writeAll("return error.UnknownField;\n");
     try cg.indent(writer, depth + 1);
     try writer.writeAll("}\n");
+    try cg.indent(writer, depth + 1);
+    try writer.writeAll("if (!entry_closed) return error.UnexpectedEof;\n");
     if (can_skip_entry) {
         try cg.indent(writer, depth + 1);
         try writer.writeAll("if (skip_entry) continue;\n");

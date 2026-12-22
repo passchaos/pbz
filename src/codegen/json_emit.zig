@@ -6,6 +6,7 @@ const Error = cg.Error;
 const CodegenContext = cg.CodegenContext;
 
 pub fn writeJsonMethods(ctx: *const CodegenContext, message: *const schema.MessageDescriptor, writer: *std.Io.Writer, depth: usize) Error!void {
+    const canonical = try messageWktJson(ctx, message);
     try cg.indent(writer, depth);
     try writer.writeAll("pub const JsonStringifyOptions = pbz.format.JsonStringifyOptions;\n\n");
 
@@ -51,6 +52,17 @@ pub fn writeJsonMethods(ctx: *const CodegenContext, message: *const schema.Messa
     try writer.writeAll("_ = &allocator;\n");
     try cg.indent(writer, depth + 1);
     try writer.writeAll("_ = &options;\n");
+    if (canonical) |kind| {
+        try cg.indent(writer, depth + 1);
+        try writer.writeAll("_ = &self;\n");
+        try cg.indent(writer, depth + 1);
+        try writer.writeAll("try ");
+        try writeWktJsonStringifyExpr(kind, "self", writer);
+        try writer.writeAll(";\n");
+        try cg.indent(writer, depth);
+        try writer.writeAll("}\n\n");
+        return writeJsonParseMethods(ctx, message, writer, depth);
+    }
     try cg.indent(writer, depth + 1);
     try writer.writeAll("try writer.writeAll(\"{\");\n");
     if (messageJsonStringifyHasFields(ctx, message)) {
@@ -141,6 +153,13 @@ const WktJson = union(enum) {
     wrapper: WktWrapperKind,
 };
 
+fn messageWktJson(ctx: *const CodegenContext, message: *const schema.MessageDescriptor) Error!?WktJson {
+    if (!std.mem.eql(u8, ctx.file.package, "google.protobuf")) return null;
+    const full_name = (try cg.emit_helpers.messageFullNameForCodegen(ctx.allocator, ctx.file, message)) orelse return null;
+    defer ctx.allocator.free(full_name);
+    return wktJson(ctx, std.mem.trimStart(u8, full_name, "."));
+}
+
 pub fn wktJsonSupportAvailable(ctx: *const CodegenContext) bool {
     return cg.codegenCanReferenceMessageWithContext(ctx, "google.protobuf.Struct") and
         cg.codegenCanReferenceMessageWithContext(ctx, "google.protobuf.Value") and
@@ -190,7 +209,7 @@ pub fn writeWktJsonParseExpr(kind: WktJson, value_expr: []const u8, arena_expr: 
         .struct_value => try writer.print("try _pbzJsonParseWktStruct(allocator, {s}, {s})", .{ arena_expr, value_expr }),
         .value_value => try writer.print("try _pbzJsonParseWktValue(allocator, {s}, {s})", .{ arena_expr, value_expr }),
         .list_value => try writer.print("try _pbzJsonParseWktListValue(allocator, {s}, {s})", .{ arena_expr, value_expr }),
-        .any_value => try writer.print("try _pbzJsonParseWktAny(allocator, {s}, options)", .{value_expr}),
+        .any_value => try writer.print("try _pbzJsonParseWktAny(allocator, {s}, {s}, options)", .{ arena_expr, value_expr }),
         .wrapper => |wrapper| switch (wrapper.parse) {
             .float => try writer.print(".{{ .value = try @This().jsonFloat({s}, {s}) }}", .{ wrapper.value_type, value_expr }),
             .int => try writer.print(".{{ .value = try @This().jsonInt({s}, {s}) }}", .{ wrapper.value_type, value_expr }),
@@ -283,11 +302,11 @@ fn writeJsonFormatContext(writer: *std.Io.Writer, depth: usize) Error!void {
 
 pub fn writeAnyJsonHelpers(ctx: *const CodegenContext, writer: *std.Io.Writer) Error!void {
     if (!anyJsonSupportAvailable(ctx)) return;
-    try writer.writeAll("fn _pbzJsonParseWktAny(allocator: std.mem.Allocator, value: pbz.json.Value, options: pbz.format.JsonParseOptions) anyerror!");
+    try writer.writeAll("fn _pbzJsonParseWktAny(allocator: std.mem.Allocator, arena_allocator: std.mem.Allocator, value: pbz.json.Value, options: pbz.format.JsonParseOptions) anyerror!");
     try cg.writeFileScopeMessageReference(ctx, "google.protobuf.Any", writer);
-    try writer.writeAll(" {\n    const format = try options.format_context.?.resolve(&pbz_format_file);\n    const any_desc = format.registry.findMessage(\"google.protobuf.Any\", null) orelse return error.TypeMismatch;\n    const wire = try pbz.json.parseAnyWireAllocWithRegistry(allocator, format.file, format.registry, any_desc, value, .{ .ignore_unknown_fields = options.ignore_unknown_fields });\n    defer allocator.free(wire);\n    return try ");
+    try writer.writeAll(" {\n    const format = try options.format_context.?.resolve(&pbz_format_file);\n    const any_desc = format.registry.findMessage(\"google.protobuf.Any\", null) orelse return error.TypeMismatch;\n    const wire = try pbz.json.parseAnyWireAllocWithRegistry(allocator, format.file, format.registry, any_desc, value, .{ .ignore_unknown_fields = options.ignore_unknown_fields });\n    defer allocator.free(wire);\n    var result = try ");
     try cg.writeFileScopeMessageReference(ctx, "google.protobuf.Any", writer);
-    try writer.writeAll(".decodeOwned(allocator, wire);\n}\n\n");
+    try writer.writeAll(".decode(allocator, wire);\n    errdefer result.deinit(allocator);\n    try result.adoptOwnedInto(allocator, arena_allocator);\n    return result;\n}\n\n");
     try writer.writeAll("fn _pbzJsonStringifyWktAny(allocator: std.mem.Allocator, value: ");
     try cg.writeFileScopeMessageReference(ctx, "google.protobuf.Any", writer);
     try writer.writeAll(", writer: *std.Io.Writer, options: pbz.format.JsonStringifyOptions) anyerror!void {\n    const format = try options.format_context.?.resolve(&pbz_format_file);\n    const any_desc = format.registry.findMessage(\"google.protobuf.Any\", null) orelse return error.TypeMismatch;\n    try pbz.json.writeAnyWithRegistry(allocator, format.file, format.registry, any_desc, .{ .type_url = value.type_url, .value = value.value }, .{ .enum_as_name = options.enum_as_name, .preserve_proto_field_names = options.preserve_proto_field_names, .always_print_primitive_fields = options.always_print_primitive_fields }, writer);\n}\n\n");
@@ -301,6 +320,7 @@ fn writeJsonSeenIndexCheck(index: usize, writer: *std.Io.Writer, depth: usize) E
 }
 
 pub fn writeJsonParseMethods(ctx: *const CodegenContext, message: *const schema.MessageDescriptor, writer: *std.Io.Writer, depth: usize) Error!void {
+    const canonical = try messageWktJson(ctx, message);
     try cg.indent(writer, depth);
     try writer.writeAll("pub const JsonParseOptions = pbz.format.JsonParseOptions;\n\n");
 
@@ -358,16 +378,33 @@ pub fn writeJsonParseMethods(ctx: *const CodegenContext, message: *const schema.
     const use_format_context = mayUseJsonFormatContext(ctx);
     try writer.print("pub fn jsonParseValueWithOptions(allocator: std.mem.Allocator, arena_allocator: std.mem.Allocator, json_value: pbz.json.Value, {s}: @This().JsonParseOptions) anyerror!@This() {{\n", .{if (use_format_context) "input_options" else "options"});
     if (use_format_context) try writeJsonFormatContext(writer, depth + 1);
-    try cg.indent(writer, depth + 1);
-    try writer.writeAll("var self = @This().init();\n");
-    try cg.indent(writer, depth + 1);
-    try writer.writeAll("errdefer self.deinit(allocator);\n");
-    try cg.indent(writer, depth + 1);
-    try writer.print("try self.jsonFillFromValue(allocator, arena_allocator, json_value, {s});\n", .{
-        if (use_format_context) "options" else "options.ignore_unknown_fields",
-    });
-    try cg.indent(writer, depth + 1);
-    try writer.writeAll("return self;\n");
+    if (canonical) |kind| {
+        try cg.indent(writer, depth + 1);
+        try writer.writeAll("_ = &options;\n");
+        try cg.indent(writer, depth + 1);
+        try writer.writeAll("_ = &allocator;\n");
+        try cg.indent(writer, depth + 1);
+        try writer.writeAll("_ = &arena_allocator;\n");
+        if (kind == .wrapper) {
+            try cg.indent(writer, depth + 1);
+            try writer.writeAll("if (json_value == .null) return @This().init();\n");
+        }
+        try cg.indent(writer, depth + 1);
+        try writer.writeAll("return ");
+        try writeWktJsonParseExpr(kind, "json_value", "arena_allocator", writer);
+        try writer.writeAll(";\n");
+    } else {
+        try cg.indent(writer, depth + 1);
+        try writer.writeAll("var self = @This().init();\n");
+        try cg.indent(writer, depth + 1);
+        try writer.writeAll("errdefer self.deinit(allocator);\n");
+        try cg.indent(writer, depth + 1);
+        try writer.print("try self.jsonFillFromValue(allocator, arena_allocator, json_value, {s});\n", .{
+            if (use_format_context) "options" else "options.ignore_unknown_fields",
+        });
+        try cg.indent(writer, depth + 1);
+        try writer.writeAll("return self;\n");
+    }
     try cg.indent(writer, depth);
     try writer.writeAll("}\n\n");
 

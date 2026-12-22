@@ -429,6 +429,8 @@ zig build fmt-check
 zig build conformance-smoke
 zig build cli-smoke
 zig build fuzz-smoke
+zig build generated-contracts-smoke
+zig build validation-smoke
 zig build fuzz -Dfuzz-iterations=1000000 -Dfuzz-seed=0
 python3 bench/summarize_compare.py --self-test
 tools/run_conformance.sh

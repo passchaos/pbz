@@ -180,6 +180,7 @@ test {
     _ = registry;
     _ = reflect;
     _ = text;
+    _ = format;
     _ = loader;
     _ = wkt;
     _ = plugin;

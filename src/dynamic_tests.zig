@@ -12,6 +12,36 @@ const cloneValue = module.cloneValue;
 const exerciseCloneValueCleanup = module.test_helpers.exerciseCloneValueCleanup;
 const writeMessageSetItem = module.test_helpers.writeMessageSetItem;
 
+test "dynamic wide indexes survive removal clone reuse and descriptor growth" {
+    const allocator = std.testing.allocator;
+    var file = schema.FileDescriptor.init(allocator);
+    defer file.deinit();
+    file.setSyntax(.proto3);
+    try file.messages.append(allocator, .{ .name = "Wide" });
+    const desc = &file.messages.items[0];
+    for (1..65) |number|
+        try desc.fields.append(allocator, .{ .name = "f", .number = @intCast(number), .kind = .{ .scalar = .int32 } });
+    var payload = wire.Writer.init(allocator);
+    defer payload.deinit();
+    for (1..65) |number| try payload.writeInt32(@intCast(number), @intCast(number));
+    var message = DynamicMessage.init(allocator, desc);
+    defer message.deinit();
+    try message.decode(&file, payload.slice());
+    try std.testing.expect(message.clearField(desc.findFieldByNumber(7).?));
+    try std.testing.expectEqual(@as(i32, 64), message.getByNumber(64).?.values.items[0].int32);
+    try message.add(desc.findFieldByNumber(7).?, .{ .int32 = 77 });
+    var cloned = try message.cloneOwned(allocator);
+    defer cloned.deinit();
+    try cloned.add(desc.findFieldByNumber(64).?, .{ .int32 = 88 });
+    try std.testing.expectEqual(@as(i32, 88), cloned.getByNumber(64).?.values.items[0].int32);
+    message.clear();
+    try std.testing.expect(message.getByNumber(64) == null);
+    try desc.fields.append(allocator, .{ .name = "last", .number = 100, .kind = .{ .scalar = .int32 } });
+    try payload.writeInt32(100, 99);
+    try message.decode(&file, payload.slice());
+    try std.testing.expectEqual(@as(i32, 99), message.getByNumber(100).?.values.items[0].int32);
+}
+
 test "dynamic cloneValue cleans up allocation failures" {
     try std.testing.checkAllAllocationFailures(std.testing.allocator, exerciseCloneValueCleanup, .{});
 }

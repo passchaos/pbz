@@ -1,5 +1,10 @@
 # pbz benchmarks
 
+`zig build scale-probe` measures imported format graph preparation and wide
+dynamic binary decoding in ReleaseFast. The
+[macOS scale audit](results/2026-12-22-macos-arm64-audit.md) records an
+interleaved comparison against v0.1.1.
+
 Run the current pbz baseline with:
 
 ```sh

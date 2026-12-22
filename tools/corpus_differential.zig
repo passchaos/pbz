@@ -62,13 +62,18 @@ pub fn main(init: std.process.Init) !void {
         try writeFile(allocator, io, output, encoded);
         return;
     }
+    if (!std.mem.eql(u8, mode, "parse") and !std.mem.eql(u8, mode, "strict")) return error.InvalidMode;
     const root = args.next() orelse return error.MissingRoot;
     const list_path = args.next() orelse return error.MissingList;
     const list_text = try readFile(allocator, io, list_path);
     defer allocator.free(list_text);
 
     var tree = pbz.MemorySourceTree.init(allocator);
-    defer tree.deinit();
+    defer {
+        var values = tree.files.valueIterator();
+        while (values.next()) |value| allocator.free(value.*);
+        tree.deinit();
+    }
     var paths: std.ArrayListUnmanaged([]const u8) = .empty;
     defer paths.deinit(allocator);
     var lines = std.mem.splitScalar(u8, list_text, '\n');
@@ -76,12 +81,15 @@ pub fn main(init: std.process.Init) !void {
         const rel = std.mem.trim(u8, line, " \t\r\n");
         if (rel.len == 0) continue;
         const full = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ root, rel });
-        const data = readFile(allocator, io, full) catch {
+        const data = readFile(allocator, io, full) catch |err| {
             allocator.free(full);
-            continue;
+            return err;
         };
         allocator.free(full);
-        try tree.add(treeKey(rel), data);
+        tree.add(treeKey(rel), data) catch |err| {
+            allocator.free(data);
+            return err;
+        };
         try paths.append(allocator, treeKey(rel));
     }
 

@@ -4,6 +4,56 @@ const wire = @import("wire.zig");
 const module = @import("registry.zig");
 const Registry = module.Registry;
 
+test "registry prepared lookup preserves visibility and invalidates on registration" {
+    const allocator = std.testing.allocator;
+    const Parser = @import("parser.zig").Parser;
+    var common = try Parser.parse(allocator, "syntax = \"proto3\"; package demo; message Common {}");
+    defer common.deinit();
+    common.name = "common.proto";
+    var root = try Parser.parse(allocator, "syntax = \"proto3\"; package demo; import \"common.proto\"; message Root { Common child = 1; }");
+    defer root.deinit();
+    root.name = "root.proto";
+    var unseen = try Parser.parse(allocator, "syntax = \"proto3\"; package hidden; message Unseen {}");
+    defer unseen.deinit();
+    unseen.name = "unseen.proto";
+    var registry = Registry.init(allocator);
+    defer registry.deinit();
+    try registry.addFiles(&.{ &root, &common, &unseen });
+    try registry.prepareLookupIndex();
+    try std.testing.expect(registry.findMessageVisible(&root, "demo.Common", null) == common.findMessage("Common").?);
+    try std.testing.expect(registry.findMessageVisible(&root, "hidden.Unseen", null) == null);
+    try std.testing.expect(registry.findMessage("hidden.Unseen", null) == unseen.findMessage("Unseen").?);
+    var added = try Parser.parse(allocator, "syntax = \"proto3\"; message Added {}");
+    defer added.deinit();
+    added.name = "added.proto";
+    try registry.addFile(&added);
+    try std.testing.expect(registry.lookup_index == null);
+    try std.testing.expect(registry.findMessage("Added", null) != null);
+}
+
+test "registry resolves relative long names from message ancestors" {
+    const allocator = std.testing.allocator;
+    const outer = "N" ** 130;
+    const source = "syntax = \"proto3\"; package demo; " ++
+        "message " ++ outer ++ "{ message " ++ outer ++ "{ message " ++ outer ++ "{ message " ++ outer ++
+        "{ enum Kind { ZERO = 0; } message Meta { int32 id = 1; } message Envelope { Meta child = 1; Kind kind = 2; } } } } }";
+    var file = try @import("parser.zig").Parser.parse(allocator, source);
+    defer file.deinit();
+    file.name = "long.proto";
+    var registry = Registry.init(allocator);
+    defer registry.deinit();
+    try registry.addFile(&file);
+    try registry.validateAllFileReferences();
+    const scope = "demo." ++ outer ++ "." ++ outer ++ "." ++ outer ++ "." ++ outer ++ ".Envelope";
+    try std.testing.expect(registry.findMessageVisible(&file, "Meta", scope) != null);
+    const host = file.findMessageDeep("Envelope").?;
+    try std.testing.expect(registry.lookupMessageInContext(&file, host, "Meta") != null);
+    try std.testing.expect(registry.lookupEnumInContext(&file, host, "Kind") != null);
+    var text = try @import("text.zig").parseAllocWithRegistry(allocator, &file, &registry, host, "child { id: 7 } kind: ZERO");
+    defer text.deinit();
+    try std.testing.expectEqual(@as(i32, 7), text.get("child").?.values.items[0].message.get("id").?.values.items[0].int32);
+}
+
 test "registry resolves absolute relative nested and imported types" {
     const allocator = std.testing.allocator;
     var common = try @import("parser.zig").Parser.parse(allocator,

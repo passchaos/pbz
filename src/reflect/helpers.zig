@@ -1,8 +1,9 @@
+const Reflection = @import("../reflect.zig").Reflection;
+const Error = @import("../reflect.zig").Error;
 const std = @import("std");
 const schema = @import("../schema.zig");
 const dynamic = @import("../dynamic.zig");
 const registry_mod = @import("../registry.zig");
-const Reflection = @import("../reflect.zig").Reflection;
 
 pub fn lastValue(message_value: *const dynamic.DynamicMessage, field: *const schema.FieldDescriptor) ?dynamic.Value {
     const field_value = message_value.getByNumber(field.number) orelse return null;
@@ -217,4 +218,40 @@ pub fn exerciseReflectionCleanup(allocator: std.mem.Allocator, registry: *const 
 
 test {
     _ = @import("helpers_tests.zig");
+}
+
+pub fn fileForFieldContext(self: Reflection, message_descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!*const schema.FileDescriptor {
+    if (field.extendee != null) return self.registry.fileContainingExtension(field) orelse error.UnknownField;
+    return try self.fileOfMessage(message_descriptor);
+}
+
+pub fn enumForKind(self: Reflection, message_descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor, kind: schema.FieldKind) Error!*const schema.EnumDescriptor {
+    const enum_name, const declared_enum = switch (kind) {
+        .enumeration => |name| .{ name, true },
+        // Imported enum references can remain in the parser's message arm
+        // until a registry-backed lookup resolves them.  Keep accepting
+        // that representation so reflection over descriptor sets behaves
+        // like C++ DescriptorPool-backed reflection.
+        .message => |name| .{ name, false },
+        else => return error.TypeMismatch,
+    };
+    const owner_file = try fileForFieldContext(self, message_descriptor, field);
+    var scope_buf: [512]u8 = undefined;
+    const scope = fieldLookupScope(owner_file, message_descriptor, field, &scope_buf);
+    const enum_desc = if (field.extendee == null)
+        self.registry.lookupEnumInContext(owner_file, message_descriptor, enum_name)
+    else
+        self.registry.lookupEnum(owner_file, enum_name, scope);
+    if (enum_desc) |found| return found;
+    return if (declared_enum) error.UnknownEnum else error.TypeMismatch;
+}
+
+pub fn messageForFieldType(self: Reflection, parent_descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor, type_name: []const u8) Error!*const schema.MessageDescriptor {
+    const owner_file = try fileForFieldContext(self, parent_descriptor, field);
+    var scope_buf: [512]u8 = undefined;
+    const scope = fieldLookupScope(owner_file, parent_descriptor, field, &scope_buf);
+    return (if (field.extendee == null)
+        self.registry.lookupMessageInContext(owner_file, parent_descriptor, type_name)
+    else
+        self.registry.lookupMessage(owner_file, type_name, scope)) orelse error.TypeMismatch;
 }

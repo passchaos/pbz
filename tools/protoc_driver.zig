@@ -4,6 +4,8 @@ pub fn main(init: std.process.Init) !void {
     const allocator = init.arena.allocator();
     const io = init.io;
     const args = try init.minimal.args.toSlice(allocator);
+    if (args.len >= 2 and std.mem.eql(u8, args[1], "--snapshot"))
+        return writeSearchSnapshot(allocator, io, args[2..]);
     if (args.len < 6) return error.InvalidArguments;
     const protoc = args[1];
     const depfile = args[2];
@@ -56,6 +58,38 @@ pub fn main(init: std.process.Init) !void {
     while (paths.next()) |path| try out.writer.print(" \"{s}\"", .{path.*});
     try out.writer.writeByte('\n');
     try dir.writeFile(io, .{ .sub_path = depfile, .data = out.written() });
+}
+
+fn writeSearchSnapshot(allocator: std.mem.Allocator, io: std.Io, directories: []const []const u8) !void {
+    var names: std.ArrayList([]const u8) = .empty;
+    for (directories, 0..) |path, index| {
+        var dir = std.Io.Dir.cwd().openDir(io, path, .{ .iterate = true }) catch |err| switch (err) {
+            error.FileNotFound => continue,
+            else => return err,
+        };
+        defer dir.close(io);
+        var walk = try dir.walk(allocator);
+        defer walk.deinit();
+        while (try walk.next(io)) |entry| {
+            if (entry.kind == .directory and (std.mem.eql(u8, entry.basename, ".git") or
+                std.mem.eql(u8, entry.basename, ".zig-cache") or std.mem.eql(u8, entry.basename, "zig-out")))
+            {
+                walk.leave(io);
+                continue;
+            }
+            if (std.mem.endsWith(u8, entry.path, ".proto"))
+                try names.append(allocator, try std.fmt.allocPrint(allocator, "{d}:{s}\n", .{ index, entry.path }));
+        }
+    }
+    std.mem.sort([]const u8, names.items, {}, struct {
+        fn lessThan(_: void, a: []const u8, b: []const u8) bool {
+            return std.mem.order(u8, a, b) == .lt;
+        }
+    }.lessThan);
+    var buffer: [4096]u8 = undefined;
+    var out = std.Io.File.stdout().writerStreaming(io, &buffer);
+    for (names.items) |name| try out.interface.writeAll(name);
+    try out.interface.flush();
 }
 
 fn runProtoc(io: std.Io, argv: []const []const u8) !void {

@@ -67,10 +67,16 @@ pub fn loadMemoryWithOptions(allocator: std.mem.Allocator, tree: *const MemorySo
     var loaded = std.StringHashMap(void).init(allocator);
     defer loaded.deinit();
     try loadOne(allocator, tree, root_path, &result, &loading, &loaded);
-    for (result.files.items) |*file| try result.registry.addFile(file);
-    try result.registry.validateAllFileReferences();
+    try registerFiles(&result);
     if (options.validate_custom_options) try result.registry.validateAllCustomOptions();
     return result;
+}
+
+fn registerFiles(result: *LoadResult) Error!void {
+    const refs = try result.allocator.alloc(*const schema.FileDescriptor, result.files.items.len);
+    defer result.allocator.free(refs);
+    for (result.files.items, refs) |*file, *ref| ref.* = file;
+    try result.registry.addFiles(refs);
 }
 
 fn loadOne(
@@ -616,8 +622,7 @@ pub fn loadDirWithOptions(allocator: std.mem.Allocator, root_dir: std.Io.Dir, ro
     var loaded = std.StringHashMap(void).init(allocator);
     defer loaded.deinit();
     try loadDirOne(allocator, root_dir, root_path, &result, &loading, &loaded);
-    for (result.files.items) |*file| try result.registry.addFile(file);
-    try result.registry.validateAllFileReferences();
+    try registerFiles(&result);
     if (options.validate_custom_options) try result.registry.validateAllCustomOptions();
     return result;
 }

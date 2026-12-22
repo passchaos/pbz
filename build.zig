@@ -97,6 +97,14 @@ pub fn generateProtobuf(b: *std.Build, options: GenerateProtobufOptions) Protobu
     });
     const run = b.addRunArtifact(driver);
     run.setCwd(b.path("."));
+    const snapshot = b.addRunArtifact(driver);
+    snapshot.setCwd(b.path("."));
+    snapshot.has_side_effects = true;
+    snapshot.addArg("--snapshot");
+    if (options.include_build_root) snapshot.addDirectoryArg(b.path("."));
+    for (options.include_paths) |path| snapshot.addArg(path);
+    for (options.include_dirs) |path| snapshot.addDirectoryArg(path);
+    run.addFileInput(snapshot.captureStdOut(.{}));
     if (std.fs.path.isAbsolute(options.protoc)) {
         run.addFileArg(.{ .cwd_relative = options.protoc });
     } else if (std.mem.indexOfAny(u8, options.protoc, "/\\") != null) {
@@ -403,6 +411,24 @@ pub fn build(b: *std.Build) void {
     const run_json_probe = b.addRunArtifact(json_probe_exe);
     const json_probe_step = b.step("json-probe", "Run focused JSON parse probe");
     json_probe_step.dependOn(&run_json_probe.step);
+    const scale_mod = b.createModule(.{
+        .root_source_file = b.path("src/root.zig"),
+        .target = b.graph.host,
+        .optimize = .ReleaseFast,
+    });
+    const scale_probe = b.addExecutable(.{
+        .name = "pbz-scale-probe",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("bench/scale_probe.zig"),
+            .target = b.graph.host,
+            .optimize = .ReleaseFast,
+            .link_libc = true,
+            .imports = &.{.{ .name = "pbz", .module = scale_mod }},
+        }),
+    });
+    const scale_probe_step = b.step("scale-probe", "Measure format graph setup and wide dynamic decoding");
+    const run_scale_probe = b.addRunArtifact(scale_probe);
+    scale_probe_step.dependOn(&run_scale_probe.step);
 
     const run_summary_self_test = b.addSystemCommand(&.{
         python,
@@ -417,6 +443,13 @@ pub fn build(b: *std.Build) void {
     run_generated_examples_check.addArtifactArg(plugin_exe);
     const generated_examples_check_step = b.step("check-generated-examples", "Regenerate checked-in protobuf examples and verify no drift");
     generated_examples_check_step.dependOn(&run_generated_examples_check.step);
+    const generated_contracts = b.addSystemCommand(&.{ python, "tools/smoke_generated_contracts.py", "--zig", b.graph.zig_exe, "--plugin" });
+    generated_contracts.addArtifactArg(plugin_exe);
+    const generated_contracts_step = b.step("generated-contracts-smoke", "Verify generated format contracts");
+    generated_contracts_step.dependOn(&generated_contracts.step);
+    const validation_smoke = b.addSystemCommand(&.{ python, "tools/smoke_validation.py" });
+    const validation_smoke_step = b.step("validation-smoke", "Verify validation scripts reject incomplete runs");
+    validation_smoke_step.dependOn(&validation_smoke.step);
     const run_conformance_smoke = b.addSystemCommand(&.{
         python,
         "tools/smoke_conformance.py",
@@ -452,6 +485,8 @@ pub fn build(b: *std.Build) void {
     check_step.dependOn(test_step);
     check_step.dependOn(build_codegen_step);
     check_step.dependOn(generated_examples_check_step);
+    check_step.dependOn(generated_contracts_step);
+    check_step.dependOn(validation_smoke_step);
     check_step.dependOn(conformance_smoke_step);
     check_step.dependOn(cli_smoke_step);
     check_step.dependOn(fuzz_smoke_step);

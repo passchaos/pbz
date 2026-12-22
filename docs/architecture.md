@@ -20,11 +20,11 @@ Dependencies point downward; no module imports a higher layer.
 | Schema model | `src/schema.zig` | `FileDescriptor`, `MessageDescriptor`, `FieldDescriptor`, enums, oneofs, services, options, features |
 | Source parser | `src/parser.zig` | `.proto` lexer/parser for proto2, proto3, and editions, including option and feature syntax |
 | Descriptor codec | `src/descriptor.zig` | `descriptor.proto` encode/decode, `FileDescriptorSet`, `FeatureSetDefaults`, `GeneratedCodeInfo` |
-| Registry / loader | `src/registry.zig`, `src/registry/scope.zig`, `src/loader.zig` | shared symbol scope lookup, import resolution, filesystem and in-memory source trees, strict option validation |
+| Registry / loader | `src/registry.zig`, `src/registry/{scope,name,index}.zig`, `src/loader.zig` | shared scope lookup, prepared symbol indexes, batch registration and strict option validation |
 | Dynamic runtime | `src/dynamic.zig` | descriptor-driven message storage, encode/decode, unknown fields, merge/reuse |
 | Format frontends | `src/json.zig`, `src/json_value.zig`, `src/text.zig`, `src/wkt.zig` | JSON/TextFormat parse/stringify, lean JSON value tree for generated parsers, canonical well-known-type forms |
 | Generated format metadata | `src/format.zig` | reusable Registry over generated descriptors and their imports |
-| Reflection | `src/reflect.zig` | typed facade over registry descriptors and dynamic messages |
+| Reflection | `src/reflect.zig`, `src/reflect/{file,descriptor,helpers}.zig` | message operations and facade over file and descriptor metadata |
 | Code generation | `src/codegen.zig`, `src/codegen/*.zig`, `src/plugin.zig` | `protoc` plugin protocol, Zig emission (declarations, binary, JSON, TextFormat), generated descriptors and dynamic bridges |
 | Entry points | `src/pbz_cli.zig`, `src/protoc_gen_pbz.zig`, `src/pbz_fuzz.zig`, `src/pbz_conformance*.zig` | CLI, plugin executable, fuzzer, conformance subprocesses |
 | Public facade | `src/root.zig` | re-exports the stable public API surface |
@@ -85,7 +85,7 @@ candidates for further splitting; the current intentional structure is:
 | File | Implementation lines | Role |
 |---|---:|---|
 | `src/codegen.zig` | ~1.8k | codegen hub: orchestration, normalization, shared emit helpers; phase modules under `src/codegen/` |
-| `src/reflect.zig` | ~3.9k | reflection facade (free helpers in `src/reflect/helpers.zig`) |
+| `src/reflect.zig` | ~2.1k | reflection facade and message operations; metadata in `src/reflect/{file,descriptor}.zig` |
 | `src/descriptor.zig` | ~3.7k | descriptor codec |
 | `src/parser.zig` | ~3.0k | `.proto` parser |
 | `src/dynamic.zig` | ~2.4k | dynamic runtime |
@@ -106,10 +106,13 @@ tests need are grouped under a `test_helpers` namespace in the module.
 
 | Command | Scope |
 |---|---|
-| `zig build check` | unit tests, examples, downstream codegen, generated drift, fmt check, conformance smoke, CLI smoke, fuzz smoke |
+| `zig build check` | unit tests, examples, downstream codegen, generated format contracts, validation fault injection, drift, fmt, CLI, conformance and fuzz smoke |
 | `zig build test` | unit tests + examples + summarizer self-test |
 | `zig build fmt-check` | `zig fmt --check` over hand-written sources |
 | `zig build check-generated-examples` | regenerate checked-in examples, fail on drift |
 | `tools/run_conformance.sh` | full upstream conformance (dynamic or generated mode) |
+| `zig build validation-smoke` | inject process failures and incomplete results into POSIX validation scripts |
+| `zig build generated-contracts-smoke` | generated schema identity, TextFormat boundaries and canonical WKT JSON |
+| `zig build scale-probe` | descriptor graph preparation and wide dynamic decoding performance |
 | `tools/run_corpus_differential.sh` | `.proto` parsing and descriptor round-trip parity against protoc |
 | `bench/run_compare.sh` + `bench/summarize_compare.py` | cross-language performance matrix |

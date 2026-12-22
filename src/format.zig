@@ -33,10 +33,15 @@ pub const GeneratedFile = struct {
 /// is lazy so generated fast paths can use a call-local context without
 /// allocating. A prepared context supports concurrent read-only use.
 pub const Context = struct {
+    const FileEntry = struct {
+        descriptor: *const schema.FileDescriptor,
+        source: *const GeneratedFile,
+    };
     allocator: std.mem.Allocator,
     root: *const GeneratedFile,
     arena: ?*std.heap.ArenaAllocator = null,
     registry: registry_mod.Registry = undefined,
+    nodes: std.AutoHashMapUnmanaged(*const GeneratedFile, *const schema.FileDescriptor) = .empty,
 
     pub fn init(allocator: std.mem.Allocator, root: *const GeneratedFile) Context {
         return .{ .allocator = allocator, .root = root };
@@ -59,25 +64,51 @@ pub const Context = struct {
 
         var registry = registry_mod.Registry.init(arena.allocator());
         registry.enforce_symbol_visibility = false;
-        try register(&registry, self.root);
+        var files: std.StringHashMapUnmanaged(FileEntry) = .empty;
+        var nodes: std.AutoHashMapUnmanaged(*const GeneratedFile, *const schema.FileDescriptor) = .empty;
+        try register(&registry, &files, &nodes, self.root);
+        // Validation owns only scratch data. Keep its allocations outside the
+        // descriptor arena so temporary names and tables are actually freed.
+        var validation = registry;
+        validation.allocator = self.allocator;
+        try validation.validateLoadedFiles();
+        try registry.prepareLookupIndex();
         self.registry = registry;
+        self.nodes = nodes;
         self.arena = arena;
     }
 
     pub fn resolve(self: *Context, generated: *const GeneratedFile) !ResolvedFile {
         try self.prepare();
-        const file = self.registry.findFile(generated.name) orelse return error.UnknownFile;
+        const file = self.nodes.get(generated) orelse return error.SchemaMismatch;
         return .{ .file = file, .registry = &self.registry };
     }
 
-    fn register(registry: *registry_mod.Registry, generated: *const GeneratedFile) !void {
-        if (registry.findFile(generated.name) != null) return;
+    fn register(
+        registry: *registry_mod.Registry,
+        files: *std.StringHashMapUnmanaged(FileEntry),
+        nodes: *std.AutoHashMapUnmanaged(*const GeneratedFile, *const schema.FileDescriptor),
+        generated: *const GeneratedFile,
+    ) !void {
+        if (nodes.contains(generated)) return;
         const allocator = registry.allocator;
-        const file = try allocator.create(schema.FileDescriptor);
-        file.* = try descriptor.decodeFileDescriptorProto(allocator, generated.descriptor_proto);
-        try registry.addFile(file);
+        const file = if (files.get(generated.name)) |existing| blk: {
+            // Two imports can share a virtual filename only when they have
+            // identical descriptors. Every graph edge is still visited.
+            if (!std.mem.eql(u8, existing.source.descriptor_proto, generated.descriptor_proto))
+                return error.SchemaMismatch;
+            break :blk existing.descriptor;
+        } else blk: {
+            const decoded = try allocator.create(schema.FileDescriptor);
+            decoded.* = try descriptor.decodeFileDescriptorProto(allocator, generated.descriptor_proto);
+            if (!std.mem.eql(u8, generated.name, decoded.name)) return error.SchemaMismatch;
+            try files.put(allocator, generated.name, .{ .descriptor = decoded, .source = generated });
+            try registry.files.append(allocator, decoded);
+            break :blk decoded;
+        };
+        try nodes.put(allocator, generated, file);
         for (generated.imports) |maybe_import| {
-            if (maybe_import) |import| try register(registry, import);
+            if (maybe_import) |import| try register(registry, files, nodes, import);
         }
     }
 };
@@ -92,9 +123,15 @@ pub const ResolvedFile = struct {
         allocator: std.mem.Allocator,
         message: *const dynamic.DynamicMessage,
     ) !Message {
+        const expected = Message.descriptor(self.file) orelse return error.TypeMismatch;
+        if (message.descriptor != expected) return error.TypeMismatch;
         var writer = wire.Writer.init(allocator);
         defer writer.deinit();
         try message.encodeWithRegistry(self.file, self.registry, &writer);
         return try Message.decodeOwned(allocator, writer.slice());
     }
 };
+
+test {
+    _ = @import("format_tests.zig");
+}

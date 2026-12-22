@@ -39,15 +39,15 @@ while IFS= read -r f; do
 done < "$TMP/files.txt"
 
 echo "== pbz parse and strict load ==" >&2
-"$TMP/pbz-corpus-differential" parse "$SRC" "$TMP/files.txt" > "$TMP/parse.txt" 2>&1 || true
-"$TMP/pbz-corpus-differential" strict "$SRC" "$TMP/files.txt" > "$TMP/strict.txt" 2>&1 || true
+"$TMP/pbz-corpus-differential" parse "$SRC" "$TMP/files.txt" > "$TMP/parse.txt" 2>&1
+"$TMP/pbz-corpus-differential" strict "$SRC" "$TMP/files.txt" > "$TMP/strict.txt" 2>&1
 
 echo "== descriptor round-trip ==" >&2
 : > "$TMP/roundtrip-errors.txt"
 : > "$TMP/roundtrip-diffs.txt"
 while IFS="$(printf '\t')" read -r result f; do
   [ "$result" = "OK" ] || continue
-  ( cd "$SRC" && "$PROTOC" -I src -I . --include_imports --descriptor_set_out="$TMP/in.desc" "$f" >/dev/null 2>&1 ) || continue
+  ( cd "$SRC" && "$PROTOC" -I src -I . --include_imports --descriptor_set_out="$TMP/in.desc" "$f" >/dev/null 2>&1 )
   if ! "$TMP/pbz-corpus-differential" roundtrip "$TMP/in.desc" "$TMP/out.desc" >/dev/null 2>&1; then
     printf '%s\n' "$f" >> "$TMP/roundtrip-errors.txt"
     continue
@@ -76,17 +76,25 @@ def load(name):
     out = {}
     for line in open(f"{tmp}/{name}"):
         parts = line.rstrip("\n").split("\t")
-        if len(parts) < 2:
-            continue
+        if len(parts) < 2 or parts[0] not in ("OK", "ERR"):
+            raise SystemExit(f"invalid result row in {name}: {line.rstrip()}")
         path = parts[1]
         if path.startswith("src/"):
             path = path[4:]
+        if path in out:
+            raise SystemExit(f"duplicate result in {name}: {path}")
         out[path] = parts[0]
     return out
 
 protoc = load("protoc.txt")
 parse = load("parse.txt")
 strict = load("strict.txt")
+if not protoc:
+    raise SystemExit("empty protoc result set")
+for label, results in (("parser", parse), ("strict", strict)):
+    missing, extra = set(protoc) - set(results), set(results) - set(protoc)
+    if missing or extra:
+        raise SystemExit(f"incomplete {label} results: missing={sorted(missing)}, extra={sorted(extra)}")
 parse_false = sorted(p for p in protoc if protoc[p] == "OK" and parse.get(p) == "ERR")
 strict_false = sorted(p for p in protoc if protoc[p] == "OK" and strict.get(p) == "ERR")
 strict_extra = sorted(p for p in protoc if protoc[p] == "ERR" and strict.get(p) == "OK")

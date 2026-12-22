@@ -173,6 +173,20 @@ pub fn fillMessageWithRegistry(
     json_value: Value,
     options: Options,
 ) anyerror!void {
+    if (std.mem.eql(u8, file.package, "google.protobuf")) {
+        for (file.messages.items) |*top_level| {
+            if (top_level != message.descriptor) continue;
+            var name_buffer: [64]u8 = undefined;
+            const name = std.fmt.bufPrint(&name_buffer, "google.protobuf.{s}", .{top_level.name}) catch break;
+            if (try parseKnownMessage(allocator, file, registry, top_level, name, json_value, options)) |parsed| {
+                message.deinit();
+                message.* = parsed.*;
+                allocator.destroy(parsed);
+                return;
+            }
+            break;
+        }
+    }
     const object = switch (json_value) {
         .object => |object| object,
         else => return error.TypeMismatch,
@@ -575,9 +589,7 @@ fn registryEnumDescriptor(file: *const schema.FileDescriptor, registry: ?*const 
         if (std.mem.indexOfScalar(u8, name, '.') == null) {
             if (current.findEnumDeep(name) orelse file.findEnumDeep(name)) |enumeration| return enumeration;
         }
-        var scope_buf: [512]u8 = undefined;
-        const scope = registry_mod.symbol_scope.lookupScope(file, current, &scope_buf);
-        if (reg.lookupEnum(file, name, scope)) |enumeration| return enumeration;
+        if (reg.lookupEnumInContext(file, current, name)) |enumeration| return enumeration;
     }
     const trimmed = if (std.mem.startsWith(u8, name, ".")) name[1..] else name;
     return current.findEnumDeep(trimmed) orelse file.findEnumDeep(trimmed);

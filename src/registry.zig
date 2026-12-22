@@ -5,6 +5,8 @@ const schema = @import("schema.zig");
 const wire = @import("wire.zig");
 
 pub const symbol_scope = @import("registry/scope.zig");
+const name_lookup = @import("registry/name.zig");
+const lookup = @import("registry/index.zig");
 
 pub const TypeKind = enum { message, enumeration };
 
@@ -57,23 +59,55 @@ pub const Registry = struct {
     /// sets disable this to avoid false rejections; protoc's DescriptorPool
     /// likewise only enforces visibility when explicitly asked.
     enforce_symbol_visibility: bool = true,
+    lookup_index: ?*lookup.Index = null,
 
     pub fn init(allocator: std.mem.Allocator) Registry {
         return .{ .allocator = allocator };
     }
 
     pub fn deinit(self: *Registry) void {
+        self.clearLookupIndex();
         self.files.deinit(self.allocator);
         self.* = undefined;
     }
 
     pub fn addFile(self: *Registry, file: *const schema.FileDescriptor) Error!void {
+        self.clearLookupIndex();
         try self.validateNoSymbolConflicts(file);
         try self.validateNoExtensionConflicts(file);
         try self.validateNoJsonNameConflicts(file);
         try self.files.append(self.allocator, file);
         errdefer self.files.items.len -= 1;
         try self.validateExtensionDeclarations();
+    }
+
+    /// Register a completed graph with one validation pass.
+    pub fn addFiles(self: *Registry, files: []const *const schema.FileDescriptor) Error!void {
+        self.clearLookupIndex();
+        const original_len = self.files.items.len;
+        errdefer self.files.items.len = original_len;
+        try self.files.appendSlice(self.allocator, files);
+        try self.validateLoadedFiles();
+    }
+
+    /// Prepare lookup tables after completing the descriptor graph. Registered
+    /// descriptors must not be mutated until clearLookupIndex() is called.
+    pub fn prepareLookupIndex(self: *Registry) std.mem.Allocator.Error!void {
+        const index = try self.allocator.create(lookup.Index);
+        errdefer self.allocator.destroy(index);
+        index.* = lookup.Index.init(self.allocator);
+        errdefer index.deinit();
+        for (self.files.items) |file| try index.addFile(file);
+        self.clearLookupIndex();
+        self.lookup_index = index;
+    }
+
+    pub fn clearLookupIndex(self: *Registry) void {
+        if (self.lookup_index) |index| {
+            index.deinit();
+            self.allocator.destroy(index);
+            self.lookup_index = null;
+        }
     }
 
     pub fn validateLoadedFiles(self: *const Registry) Error!void {
@@ -1000,6 +1034,9 @@ pub const Registry = struct {
     }
 
     pub fn findFile(self: *const Registry, path: []const u8) ?*const schema.FileDescriptor {
+        if (self.lookup_index) |index| {
+            if (index.files.count() == self.files.items.len) return index.files.get(path);
+        }
         for (self.files.items) |file| {
             if (std.mem.eql(u8, file.name, path)) return file;
         }
@@ -1049,6 +1086,10 @@ pub const Registry = struct {
                 if (current.len + 1 + name.len <= buf.len) {
                     const candidate = std.fmt.bufPrint(&buf, "{s}.{s}", .{ current, name }) catch unreachable;
                     if (self.findAbsolute(candidate)) |found| return found;
+                } else {
+                    for (self.files.items) |file| {
+                        if (name_lookup.findInFile(file, current, name)) |found| return found;
+                    }
                 }
                 if (std.mem.lastIndexOfScalar(u8, current, '.')) |idx| {
                     current = current[0..idx];
@@ -1071,6 +1112,14 @@ pub const Registry = struct {
                     const candidate = std.fmt.bufPrint(&buf, "{s}.{s}", .{ current, name }) catch unreachable;
                     if (findAbsoluteInFile(from_file, candidate)) |found| return found;
                     if (self.findAbsoluteVisible(from_file, candidate)) |found| return found;
+                } else {
+                    if (name_lookup.findInFile(from_file, current, name)) |found| return found;
+                    for (self.files.items) |file| {
+                        if (!self.fileCanSee(from_file, file)) continue;
+                        if (name_lookup.findInFile(file, current, name)) |found| {
+                            if (typeVisibleFromFile(self, from_file, file, found)) return found;
+                        }
+                    }
                 }
                 if (std.mem.lastIndexOfScalar(u8, current, '.')) |idx| {
                     current = current[0..idx];
@@ -1080,8 +1129,36 @@ pub const Registry = struct {
         return findAbsoluteInFile(from_file, name) orelse self.findAbsoluteVisible(from_file, name);
     }
 
+    pub fn lookupTypeInContext(self: *const Registry, file: *const schema.FileDescriptor, current: *const schema.MessageDescriptor, name: []const u8) ?TypeRef {
+        var buffer: [512]u8 = undefined;
+        if (symbol_scope.messageScope(file, current, &buffer)) |scope|
+            return self.findTypeVisible(file, name, scope) orelse self.findType(name, scope);
+        if (!std.mem.startsWith(u8, name, ".")) {
+            if (name_lookup.findInContext(file, current, name)) |found| return found;
+        }
+        return self.findTypeVisible(file, name, file.package) orelse self.findType(name, file.package);
+    }
+
+    pub fn lookupMessageInContext(self: *const Registry, file: *const schema.FileDescriptor, current: *const schema.MessageDescriptor, name: []const u8) ?*const schema.MessageDescriptor {
+        return switch (self.lookupTypeInContext(file, current, name) orelse return null) {
+            .message => |message| message,
+            .enumeration => null,
+        };
+    }
+
+    pub fn lookupEnumInContext(self: *const Registry, file: *const schema.FileDescriptor, current: *const schema.MessageDescriptor, name: []const u8) ?*const schema.EnumDescriptor {
+        return switch (self.lookupTypeInContext(file, current, name) orelse return null) {
+            .enumeration => |enumeration| enumeration,
+            .message => null,
+        };
+    }
+
     fn findAbsolute(self: *const Registry, full_name: []const u8) ?TypeRef {
         const normalized = if (std.mem.startsWith(u8, full_name, ".")) full_name[1..] else full_name;
+        if (self.lookup_index) |index| {
+            if (index.files.count() == self.files.items.len)
+                return if (index.types.get(normalized)) |entry| entry.value else null;
+        }
         for (self.files.items) |file| {
             if (file.package.len != 0) {
                 if (std.mem.startsWith(u8, normalized, file.package) and normalized.len > file.package.len and normalized[file.package.len] == '.') {
@@ -1108,6 +1185,14 @@ pub const Registry = struct {
 
     fn findAbsoluteVisible(self: *const Registry, from_file: *const schema.FileDescriptor, full_name: []const u8) ?TypeRef {
         const normalized = if (std.mem.startsWith(u8, full_name, ".")) full_name[1..] else full_name;
+        if (self.lookup_index) |index| {
+            if (index.files.count() == self.files.items.len) {
+                const entry = index.types.get(normalized) orelse return null;
+                if (self.fileCanSee(from_file, entry.file) and typeVisibleFromFile(self, from_file, entry.file, entry.value))
+                    return entry.value;
+                return null;
+            }
+        }
         for (self.files.items) |file| {
             if (!self.fileCanSee(from_file, file)) continue;
             if (file.package.len != 0) {
@@ -1177,9 +1262,7 @@ pub fn resolveMessageDescriptorWithRegistry(file: *const schema.FileDescriptor, 
         if (std.mem.indexOfScalar(u8, name, '.') == null) {
             if (resolveMessageDescriptor(file, current, name)) |message| return message;
         }
-        var scope_buf: [512]u8 = undefined;
-        const scope = symbol_scope.lookupScope(file, current, &scope_buf);
-        if (reg.lookupMessage(file, name, scope)) |message| return message;
+        if (reg.lookupMessageInContext(file, current, name)) |message| return message;
     }
     return resolveMessageDescriptor(file, current, name);
 }
