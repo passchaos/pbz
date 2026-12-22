@@ -7,7 +7,7 @@ const CodegenContext = cg.CodegenContext;
 
 pub fn writeTextParseMethods(ctx: *const CodegenContext, message: *const schema.MessageDescriptor, writer: *std.Io.Writer, depth: usize) Error!void {
     try cg.indent(writer, depth);
-    try writer.writeAll("pub const TextParseOptions = struct { ignore_unknown_fields: bool = false };\n\n");
+    try writer.writeAll("pub const TextParseOptions = pbz.format.TextParseOptions;\n\n");
 
     try cg.indent(writer, depth);
     try writer.writeAll("pub fn parseText(allocator: std.mem.Allocator, text: []const u8) anyerror!@This() {\n");
@@ -19,37 +19,41 @@ pub fn writeTextParseMethods(ctx: *const CodegenContext, message: *const schema.
     try cg.indent(writer, depth);
     try writer.writeAll("pub fn parseTextWithOptions(allocator: std.mem.Allocator, text: []const u8, options: @This().TextParseOptions) anyerror!@This() {\n");
     try cg.indent(writer, depth + 1);
-    try writer.writeAll("return @This().parseTextFastWithOptions(allocator, text, options) catch @This().parseTextConformantWithOptions(allocator, text, options);\n");
+    if (ctx.emit_descriptor) {
+        try writer.writeAll("if (options.ignore_unknown_fields) return @This().parseTextConformantWithOptions(allocator, text, options);\n");
+        try cg.indent(writer, depth + 1);
+        try writer.writeAll("return @This().parseTextFastWithOptions(allocator, text, options) catch |err| switch (err) { error.OutOfMemory => return err, else => @This().parseTextConformantWithOptions(allocator, text, options) };\n");
+    } else {
+        try writer.writeAll("return @This().parseTextFastWithOptions(allocator, text, options);\n");
+    }
     try cg.indent(writer, depth);
     try writer.writeAll("}\n\n");
 
-    try cg.indent(writer, depth);
-    try writer.writeAll("pub fn parseTextConformantWithOptions(allocator: std.mem.Allocator, text: []const u8, options: @This().TextParseOptions) anyerror!@This() {\n");
-    try cg.indent(writer, depth + 1);
-    try writer.writeAll("_ = options;\n");
-    try cg.indent(writer, depth + 1);
-    try writer.writeAll("var arena = std.heap.ArenaAllocator.init(allocator);\n");
-    try cg.indent(writer, depth + 1);
-    try writer.writeAll("defer arena.deinit();\n");
-    try cg.indent(writer, depth + 1);
-    try writer.writeAll("var registry: pbz.Registry = undefined;\n");
-    try cg.indent(writer, depth + 1);
-    try writer.writeAll("const file = try _pbzFileRegistry(arena.allocator(), &registry);\n");
-    try cg.indent(writer, depth + 1);
-    try writer.writeAll("defer registry.deinit();\n");
-    try cg.indent(writer, depth + 1);
-    try writer.writeAll("const message_descriptor = @This().descriptor(file) orelse return error.TypeMismatch;\n");
-    try cg.indent(writer, depth + 1);
-    try writer.writeAll("var dynamic = try pbz.text.parseAllocWithRegistry(allocator, file, &registry, message_descriptor, text);\n");
-    try cg.indent(writer, depth + 1);
-    try writer.writeAll("defer dynamic.deinit();\n");
-    try cg.indent(writer, depth + 1);
-    try writer.writeAll("return try @This().fromDynamic(allocator, file, &dynamic);\n");
-    try cg.indent(writer, depth);
-    try writer.writeAll("}\n\n");
+    if (ctx.emit_descriptor) {
+        try cg.indent(writer, depth);
+        try writer.writeAll("pub fn parseTextConformantWithOptions(allocator: std.mem.Allocator, text: []const u8, options: @This().TextParseOptions) anyerror!@This() {\n");
+        try cg.indent(writer, depth + 1);
+        try writer.writeAll("var local_context = pbz.format.Context.init(allocator, &pbz_format_file);\n");
+        try cg.indent(writer, depth + 1);
+        try writer.writeAll("defer local_context.deinit();\n");
+        try cg.indent(writer, depth + 1);
+        try writer.writeAll("const format = try (options.format_context orelse &local_context).resolve(&pbz_format_file);\n");
+        try cg.indent(writer, depth + 1);
+        try writer.writeAll("const message_descriptor = @This().descriptor(format.file) orelse return error.TypeMismatch;\n");
+        try cg.indent(writer, depth + 1);
+        try writer.writeAll("var dynamic = try pbz.text.parseAllocWithRegistryAndOptions(allocator, format.file, format.registry, message_descriptor, text, .{ .ignore_unknown_fields = options.ignore_unknown_fields });\n");
+        try cg.indent(writer, depth + 1);
+        try writer.writeAll("defer dynamic.deinit();\n");
+        try cg.indent(writer, depth + 1);
+        try writer.writeAll("return try format.fromDynamic(@This(), allocator, &dynamic);\n");
+        try cg.indent(writer, depth);
+        try writer.writeAll("}\n\n");
+    }
 
     try cg.indent(writer, depth);
     try writer.writeAll("fn parseTextFastWithOptions(allocator: std.mem.Allocator, text: []const u8, options: @This().TextParseOptions) anyerror!@This() {\n");
+    try cg.indent(writer, depth + 1);
+    try writer.writeAll("_ = &options;\n");
     try cg.indent(writer, depth + 1);
     try writer.writeAll("var self = @This().init();\n");
     try cg.indent(writer, depth + 1);
@@ -90,8 +94,7 @@ pub fn writeTextParseMethods(ctx: *const CodegenContext, message: *const schema.
     try writer.writeAll("if (try @This().textUnknownField(allocator, line)) |raw| { try pbz.wire.appendOwnedRawField(allocator, &_unknown_fields_list, raw); continue; }\n");
     try cg.indent(writer, depth + 2);
     try writer.writeAll("if (try @This().textUnknownGroup(allocator, line, &lines, text_has_comments)) |raw| { try pbz.wire.appendOwnedRawField(allocator, &_unknown_fields_list, raw); continue; }\n");
-    try cg.indent(writer, depth + 2);
-    try writer.writeAll("if (options.ignore_unknown_fields) continue;\n");
+    if (!ctx.emit_descriptor) try writeSkipUnknownLine(writer, depth + 2, "raw_line");
     try cg.indent(writer, depth + 2);
     try writer.writeAll("return error.UnknownField;\n");
     try cg.indent(writer, depth + 1);
@@ -127,6 +130,19 @@ pub fn writeTextParseMethods(ctx: *const CodegenContext, message: *const schema.
     try writer.writeAll("try self.validateRequiredRecursive(allocator);\n");
     try cg.indent(writer, depth + 1);
     try writer.writeAll("return self;\n");
+    try cg.indent(writer, depth);
+    try writer.writeAll("}\n");
+}
+
+fn writeSkipUnknownLine(writer: *std.Io.Writer, depth: usize, line: []const u8) Error!void {
+    try cg.indent(writer, depth);
+    try writer.writeAll("if (options.ignore_unknown_fields) {\n");
+    try cg.indent(writer, depth + 1);
+    try writer.print("const start = @intFromPtr({s}.ptr) - @intFromPtr(normalized_text.ptr);\n", .{line});
+    try cg.indent(writer, depth + 1);
+    try writer.writeAll("lines.index = start + try pbz.text.skipUnknownField(allocator, normalized_text[start..]);\n");
+    try cg.indent(writer, depth + 1);
+    try writer.writeAll("continue;\n");
     try cg.indent(writer, depth);
     try writer.writeAll("}\n");
 }
@@ -195,7 +211,7 @@ pub fn writeTextParseMessageExtensionField(ctx: *const CodegenContext, field: *c
     try cg.indent(writer, depth + 1);
     try writer.writeAll("var _pbz_nested = try ");
     try cg.writeMessageTypeReferenceWithContext(ctx, type_name, writer);
-    try writer.writeAll(".parseTextWithOptions(allocator, block, .{ .ignore_unknown_fields = options.ignore_unknown_fields });\n");
+    try writer.writeAll(".parseTextWithOptions(allocator, block, options);\n");
     try cg.indent(writer, depth + 1);
     try writer.writeAll("defer _pbz_nested.deinit(allocator);\n");
     try cg.indent(writer, depth + 1);
@@ -290,7 +306,7 @@ pub fn writeTextParseMessagePayloadAssign(ctx: *const CodegenContext, field: *co
     try cg.indent(writer, depth);
     try writer.writeAll("var _pbz_nested = try ");
     try cg.writeMessageTypeReferenceWithContext(ctx, type_name, writer);
-    try writer.writeAll(".parseTextWithOptions(allocator, block, .{ .ignore_unknown_fields = options.ignore_unknown_fields });\n");
+    try writer.writeAll(".parseTextWithOptions(allocator, block, options);\n");
     if (cg.typedRepeatedMessageFieldWithContext(ctx, field)) |_| {
         try cg.indent(writer, depth);
         try writer.writeAll("{\n");
@@ -440,7 +456,7 @@ pub fn writeTextParseMapField(ctx: *const CodegenContext, field: *const schema.F
         try cg.indent(writer, depth + 3);
         try writer.writeAll("var _pbz_nested = try ");
         try cg.writeMessageTypeReferenceWithContext(ctx, map_type.value.message, writer);
-        try writer.writeAll(".parseTextWithOptions(allocator, block, .{ .ignore_unknown_fields = options.ignore_unknown_fields });\n");
+        try writer.writeAll(".parseTextWithOptions(allocator, block, options);\n");
         if (cg.typedMapMessageValueWithContext(ctx, field)) |_| {
             try cg.indent(writer, depth + 3);
             try writer.writeAll("{\n");
@@ -478,6 +494,7 @@ pub fn writeTextParseMapField(ctx: *const CodegenContext, field: *const schema.F
             try writer.writeAll("; continue; }\n");
         }
     }
+    if (!ctx.emit_descriptor) try writeSkipUnknownLine(writer, depth + 2, "raw_entry_line");
     try cg.indent(writer, depth + 2);
     try writer.writeAll("return error.UnknownField;\n");
     try cg.indent(writer, depth + 1);

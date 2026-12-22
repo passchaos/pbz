@@ -819,7 +819,31 @@ pub fn parseAllocWithRegistry(
     descriptor: *const schema.MessageDescriptor,
     input: []const u8,
 ) !dynamic.DynamicMessage {
-    var parser_state = TextParser{ .allocator = allocator, .input = input, .registry = registry };
+    return parseAllocWithRegistryAndOptions(allocator, file, registry, descriptor, input, .{});
+}
+
+pub const ParseOptions = struct {
+    ignore_unknown_fields: bool = false,
+};
+
+/// Consume one complete unknown field from the line-oriented generated parser.
+pub fn skipUnknownField(allocator: std.mem.Allocator, input: []const u8) !usize {
+    var parser = TextParser{ .allocator = allocator, .input = input };
+    _ = try parser.readFieldLikeName();
+    try parser.skipFieldValue();
+    parser.consumeSeparator();
+    return parser.index;
+}
+
+pub fn parseAllocWithRegistryAndOptions(
+    allocator: std.mem.Allocator,
+    file: *const schema.FileDescriptor,
+    registry: ?*const registry_mod.Registry,
+    descriptor: *const schema.MessageDescriptor,
+    input: []const u8,
+    options: ParseOptions,
+) !dynamic.DynamicMessage {
+    var parser_state = TextParser{ .allocator = allocator, .input = input, .registry = registry, .options = options };
     var message = dynamic.DynamicMessage.init(allocator, descriptor);
     errdefer message.deinit();
     try parser_state.parseMessage(file, &message, null);
@@ -852,13 +876,18 @@ const TextParser = struct {
     allocator: std.mem.Allocator,
     input: []const u8,
     registry: ?*const registry_mod.Registry = null,
+    options: ParseOptions = .{},
     index: usize = 0,
     recursion_depth: u32 = 0,
     recursion_limit: u32 = 100,
 
-    fn parseMessage(self: *TextParser, file: *const schema.FileDescriptor, message: *dynamic.DynamicMessage, end: ?u8) anyerror!void {
+    fn enterContainer(self: *TextParser) !void {
         if (self.recursion_depth >= self.recursion_limit) return error.RecursionLimitExceeded;
         self.recursion_depth += 1;
+    }
+
+    fn parseMessage(self: *TextParser, file: *const schema.FileDescriptor, message: *dynamic.DynamicMessage, end: ?u8) anyerror!void {
+        try self.enterContainer();
         defer self.recursion_depth -= 1;
         while (true) {
             self.skipSpace();
@@ -879,8 +908,9 @@ const TextParser = struct {
             }
             const unknown_number = if (self.peekIsDigit() != null) try self.readUnknownNumber() else null;
             const field = if (unknown_number != null) null else self.readFieldReference(message.descriptor) catch |err| switch (err) {
-                error.ReservedField => {
-                    try self.skipReservedFieldValue();
+                error.ReservedField, error.UnknownField => {
+                    if (err == error.UnknownField and !self.options.ignore_unknown_fields) return err;
+                    try self.skipFieldValue();
                     self.consumeSeparator();
                     continue;
                 },
@@ -941,14 +971,16 @@ const TextParser = struct {
         try message.add(field, owned);
     }
 
-    fn skipReservedFieldValue(self: *TextParser) anyerror!void {
+    fn skipFieldValue(self: *TextParser) anyerror!void {
         self.skipSpace();
-        if (self.consume(':')) self.skipSpace();
+        const had_colon = self.consume(':');
+        if (had_colon) self.skipSpace();
         if (!self.eof() and (self.peek() == '{' or self.peek() == '<')) {
             const close = try self.consumeAggregateStart();
             try self.skipAggregate(close);
             return;
         }
+        if (!had_colon) return error.UnexpectedToken;
         if (!self.eof() and self.peek() == '[') {
             try self.skipList();
             return;
@@ -962,6 +994,8 @@ const TextParser = struct {
     }
 
     fn skipList(self: *TextParser) anyerror!void {
+        try self.enterContainer();
+        defer self.recursion_depth -= 1;
         try self.expect('[');
         self.skipSpace();
         if (self.consume(']')) return;
@@ -987,16 +1021,15 @@ const TextParser = struct {
     }
 
     fn skipAggregate(self: *TextParser, close: u8) anyerror!void {
+        try self.enterContainer();
+        defer self.recursion_depth -= 1;
         while (true) {
             self.skipSpace();
             if (self.eof()) return error.UnexpectedEof;
             if (self.consume(close)) return;
             _ = try self.readFieldLikeName();
-            self.skipSpace();
-            if (self.peek() == ':' or self.peek() == '{' or self.peek() == '<') {
-                try self.skipReservedFieldValue();
-                self.consumeSeparator();
-            } else return error.UnexpectedToken;
+            try self.skipFieldValue();
+            self.consumeSeparator();
         }
     }
 
@@ -1029,6 +1062,8 @@ const TextParser = struct {
     }
 
     fn parseUnknownGroupInto(self: *TextParser, number: wire.FieldNumber, close: u8, raw: *wire.Writer) !void {
+        try self.enterContainer();
+        defer self.recursion_depth -= 1;
         try raw.writeTag(number, .start_group);
         while (true) {
             self.skipSpace();
@@ -1265,7 +1300,10 @@ const TextParser = struct {
                     value = null;
                 }
                 value = try self.parseMapEntryValue(file, current, field, map_type.value.*);
-            } else return error.UnknownField;
+            } else {
+                if (!self.options.ignore_unknown_fields) return error.UnknownField;
+                try self.skipFieldValue();
+            }
             self.consumeSeparator();
         }
         var final_key = key orelse try defaultTextValue(self.allocator, file, self.registry, current, .{ .scalar = map_type.key });

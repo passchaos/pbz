@@ -178,6 +178,35 @@ pub fn writeGeneratedFileDescriptor(ctx: *const CodegenContext, file: *const sch
     try writer.writeAll("}\n\n");
 }
 
+pub fn writeGeneratedFileContext(ctx: *const CodegenContext, writer: *std.Io.Writer) Error!void {
+    try writer.writeAll("pub const pbz_format_file: pbz.format.GeneratedFile = .{\n    .name = ");
+    try writeZigStringLiteral(ctx.file.name, writer);
+    try writer.writeAll(",\n    .descriptor_proto = &file_descriptor_proto,\n    .imports = &.{\n");
+    for (ctx.file.imports.items) |import| {
+        if (import.kind == .weak) {
+            const registry = ctx.registry orelse continue;
+            if (registry.findFile(import.path) == null) continue;
+        }
+        const alias = try makeImportAlias(ctx.allocator, import.path);
+        defer ctx.allocator.free(alias);
+        try writer.print("        if (@hasDecl(imports.{s}, \"pbz_format_file\")) &imports.{s}.pbz_format_file else null,\n", .{ alias, alias });
+    }
+    try writer.writeAll(
+        \\    },
+        \\};
+        \\
+        \\/// Prepare the descriptors for reuse across JSON and TextFormat operations.
+        \\/// The caller owns the context and must call deinit().
+        \\pub fn initFormatContext(allocator: std.mem.Allocator) !pbz.format.Context {
+        \\    var context = pbz.format.Context.init(allocator, &pbz_format_file);
+        \\    try context.prepare();
+        \\    return context;
+        \\}
+        \\
+        \\
+    );
+}
+
 pub fn writeImportDecl(ctx: *const CodegenContext, import: schema.Import, writer: *std.Io.Writer, depth: usize) Error!void {
     const allocator = ctx.allocator;
     const module_path = try outputNameWithOptions(allocator, import.path, ctx.output_suffix, ctx.strip_proto_ext);

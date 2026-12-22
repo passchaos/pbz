@@ -13,6 +13,7 @@ pub const json = @import("json.zig");
 pub const registry = @import("registry.zig");
 pub const reflect = @import("reflect.zig");
 pub const text = @import("text.zig");
+pub const format = @import("format.zig");
 pub const loader = @import("loader.zig");
 pub const wkt = @import("wkt.zig");
 pub const plugin = @import("plugin.zig");

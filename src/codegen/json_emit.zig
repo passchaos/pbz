@@ -7,7 +7,7 @@ const CodegenContext = cg.CodegenContext;
 
 pub fn writeJsonMethods(ctx: *const CodegenContext, message: *const schema.MessageDescriptor, writer: *std.Io.Writer, depth: usize) Error!void {
     try cg.indent(writer, depth);
-    try writer.writeAll("pub const JsonStringifyOptions = struct { enum_as_name: bool = true, preserve_proto_field_names: bool = false, always_print_primitive_fields: bool = false };\n\n");
+    try writer.writeAll("pub const JsonStringifyOptions = pbz.format.JsonStringifyOptions;\n\n");
 
     try cg.indent(writer, depth);
     try writer.writeAll("pub fn jsonStringifyAlloc(self: @This(), allocator: std.mem.Allocator) ![]u8 {\n");
@@ -44,7 +44,9 @@ pub fn writeJsonMethods(ctx: *const CodegenContext, message: *const schema.Messa
     try writer.writeAll("}\n\n");
 
     try cg.indent(writer, depth);
-    try writer.writeAll("pub fn jsonStringifyWithOptions(self: @This(), allocator: std.mem.Allocator, writer: *std.Io.Writer, options: @This().JsonStringifyOptions) anyerror!void {\n");
+    const use_format_context = mayUseJsonFormatContext(ctx);
+    try writer.print("pub fn jsonStringifyWithOptions(self: @This(), allocator: std.mem.Allocator, writer: *std.Io.Writer, {s}: @This().JsonStringifyOptions) anyerror!void {{\n", .{if (use_format_context) "input_options" else "options"});
+    if (use_format_context) try writeJsonFormatContext(writer, depth + 1);
     try cg.indent(writer, depth + 1);
     try writer.writeAll("_ = &allocator;\n");
     try cg.indent(writer, depth + 1);
@@ -146,7 +148,7 @@ pub fn wktJsonSupportAvailable(ctx: *const CodegenContext) bool {
 }
 
 pub fn anyJsonSupportAvailable(ctx: *const CodegenContext) bool {
-    return cg.codegenCanReferenceMessageWithContext(ctx, "google.protobuf.Any");
+    return ctx.emit_descriptor and cg.codegenCanReferenceMessageWithContext(ctx, "google.protobuf.Any");
 }
 
 pub fn wktJson(ctx: *const CodegenContext, type_name: []const u8) ?WktJson {
@@ -188,7 +190,7 @@ pub fn writeWktJsonParseExpr(kind: WktJson, value_expr: []const u8, arena_expr: 
         .struct_value => try writer.print("try _pbzJsonParseWktStruct(allocator, {s}, {s})", .{ arena_expr, value_expr }),
         .value_value => try writer.print("try _pbzJsonParseWktValue(allocator, {s}, {s})", .{ arena_expr, value_expr }),
         .list_value => try writer.print("try _pbzJsonParseWktListValue(allocator, {s}, {s})", .{ arena_expr, value_expr }),
-        .any_value => try writer.print("try _pbzJsonParseWktAny(allocator, {s}, {s}, options.ignore_unknown_fields)", .{ arena_expr, value_expr }),
+        .any_value => try writer.print("try _pbzJsonParseWktAny(allocator, {s}, options)", .{value_expr}),
         .wrapper => |wrapper| switch (wrapper.parse) {
             .float => try writer.print(".{{ .value = try @This().jsonFloat({s}, {s}) }}", .{ wrapper.value_type, value_expr }),
             .int => try writer.print(".{{ .value = try @This().jsonInt({s}, {s}) }}", .{ wrapper.value_type, value_expr }),
@@ -208,7 +210,7 @@ pub fn writeWktJsonStringifyExpr(kind: WktJson, value_expr: []const u8, writer: 
         .struct_value => try writer.print("_pbzJsonStringifyWktStruct({s}, writer)", .{value_expr}),
         .value_value => try writer.print("_pbzJsonStringifyWktValue({s}, writer)", .{value_expr}),
         .list_value => try writer.print("_pbzJsonStringifyWktListValue({s}, writer)", .{value_expr}),
-        .any_value => try writer.print("_pbzJsonStringifyWktAny(allocator, {s}, writer)", .{value_expr}),
+        .any_value => try writer.print("_pbzJsonStringifyWktAny(allocator, {s}, writer, options)", .{value_expr}),
         .wrapper => |wrapper| try writer.print("({s}{{ .value = {s}.value }}).jsonStringify(writer)", .{ wrapper.pbz_type, value_expr }),
     }
 }
@@ -261,32 +263,37 @@ pub fn writeWktJsonHelpers(ctx: *const CodegenContext, writer: *std.Io.Writer) E
     try writer.writeAll(", writer: *std.Io.Writer) anyerror!void {\n    try writer.writeAll(\"[\");\n    for (value.values, 0..) |item, i| {\n        if (i != 0) try writer.writeAll(\",\");\n        try _pbzJsonStringifyWktValue(item, writer);\n    }\n    try writer.writeAll(\"]\");\n}\n\n");
 }
 
-pub fn writeFileRegistryHelper(ctx: *const CodegenContext, writer: *std.Io.Writer) Error!void {
-    try writer.writeAll("fn _pbzFileRegistry(arena: std.mem.Allocator, registry_out: *pbz.Registry) !*pbz.schema.FileDescriptor {\n    registry_out.* = pbz.Registry.init(arena);\n    const file = try arena.create(pbz.schema.FileDescriptor);\n    file.* = try pbz_generated_file.decodeFileDescriptor(arena);\n    try registry_out.addFile(file);\n");
-    for (ctx.file.imports.items) |import| {
-        if (import.kind == .weak) continue;
-        const alias = try cg.makeImportAlias(ctx.allocator, import.path);
-        defer ctx.allocator.free(alias);
-        try writer.writeAll("    {\n        const imported = try arena.create(pbz.schema.FileDescriptor);\n        imported.* = try imports.");
-        try writer.writeAll(alias);
-        try writer.writeAll(".decodeFileDescriptor(arena);\n        try registry_out.addFile(imported);\n    }\n");
-    }
-    try writer.writeAll("    return file;\n}\n\n");
+fn mayUseJsonFormatContext(ctx: *const CodegenContext) bool {
+    if (!ctx.emit_descriptor) return false;
+    if (anyJsonSupportAvailable(ctx)) return true;
+    const registry = ctx.registry orelse return false;
+    return registry.findMessage("google.protobuf.Any", null) != null;
+}
+
+fn writeJsonFormatContext(writer: *std.Io.Writer, depth: usize) Error!void {
+    try cg.indent(writer, depth);
+    try writer.writeAll("var local_context = pbz.format.Context.init(allocator, &pbz_format_file);\n");
+    try cg.indent(writer, depth);
+    try writer.writeAll("defer local_context.deinit();\n");
+    try cg.indent(writer, depth);
+    try writer.writeAll("var options = input_options;\n");
+    try cg.indent(writer, depth);
+    try writer.writeAll("options.format_context = options.format_context orelse &local_context;\n");
 }
 
 pub fn writeAnyJsonHelpers(ctx: *const CodegenContext, writer: *std.Io.Writer) Error!void {
     if (!anyJsonSupportAvailable(ctx)) return;
-    try writer.writeAll("fn _pbzJsonParseWktAny(allocator: std.mem.Allocator, arena_allocator: std.mem.Allocator, value: pbz.json.Value, ignore_unknown_fields: bool) anyerror!");
+    try writer.writeAll("fn _pbzJsonParseWktAny(allocator: std.mem.Allocator, value: pbz.json.Value, options: pbz.format.JsonParseOptions) anyerror!");
     try cg.writeFileScopeMessageReference(ctx, "google.protobuf.Any", writer);
-    try writer.writeAll(" {\n    _ = arena_allocator;\n    var arena = std.heap.ArenaAllocator.init(allocator);\n    defer arena.deinit();\n    var registry: pbz.Registry = undefined;\n    const file = try _pbzFileRegistry(arena.allocator(), &registry);\n    defer registry.deinit();\n    const any_desc = registry.findMessage(\"google.protobuf.Any\", null) orelse return error.TypeMismatch;\n    const wire = try pbz.json.parseAnyWireAllocWithRegistry(allocator, file, &registry, any_desc, value, .{ .ignore_unknown_fields = ignore_unknown_fields });\n    defer allocator.free(wire);\n    return try ");
+    try writer.writeAll(" {\n    const format = try options.format_context.?.resolve(&pbz_format_file);\n    const any_desc = format.registry.findMessage(\"google.protobuf.Any\", null) orelse return error.TypeMismatch;\n    const wire = try pbz.json.parseAnyWireAllocWithRegistry(allocator, format.file, format.registry, any_desc, value, .{ .ignore_unknown_fields = options.ignore_unknown_fields });\n    defer allocator.free(wire);\n    return try ");
     try cg.writeFileScopeMessageReference(ctx, "google.protobuf.Any", writer);
     try writer.writeAll(".decodeOwned(allocator, wire);\n}\n\n");
     try writer.writeAll("fn _pbzJsonStringifyWktAny(allocator: std.mem.Allocator, value: ");
     try cg.writeFileScopeMessageReference(ctx, "google.protobuf.Any", writer);
-    try writer.writeAll(", writer: *std.Io.Writer) anyerror!void {\n    var arena = std.heap.ArenaAllocator.init(allocator);\n    defer arena.deinit();\n    var registry: pbz.Registry = undefined;\n    const file = try _pbzFileRegistry(arena.allocator(), &registry);\n    defer registry.deinit();\n    const any_desc = registry.findMessage(\"google.protobuf.Any\", null) orelse return error.TypeMismatch;\n    var dynamic = pbz.DynamicMessage.init(allocator, any_desc);\n    defer dynamic.deinit();\n    try dynamic.addClone(any_desc.findField(\"type_url\").?, .{ .string = @constCast(value.type_url) });\n    try dynamic.addClone(any_desc.findField(\"value\").?, .{ .bytes = @constCast(value.value) });\n    const json = try pbz.json.stringifyAnyAllocWithRegistry(allocator, file, &registry, &dynamic, .{});\n    defer allocator.free(json);\n    try writer.writeAll(json);\n}\n\n");
+    try writer.writeAll(", writer: *std.Io.Writer, options: pbz.format.JsonStringifyOptions) anyerror!void {\n    const format = try options.format_context.?.resolve(&pbz_format_file);\n    const any_desc = format.registry.findMessage(\"google.protobuf.Any\", null) orelse return error.TypeMismatch;\n    try pbz.json.writeAnyWithRegistry(allocator, format.file, format.registry, any_desc, .{ .type_url = value.type_url, .value = value.value }, .{ .enum_as_name = options.enum_as_name, .preserve_proto_field_names = options.preserve_proto_field_names, .always_print_primitive_fields = options.always_print_primitive_fields }, writer);\n}\n\n");
 }
 
-pub fn writeJsonSeenIndexCheck(index: usize, writer: *std.Io.Writer, depth: usize) Error!void {
+fn writeJsonSeenIndexCheck(index: usize, writer: *std.Io.Writer, depth: usize) Error!void {
     try cg.indent(writer, depth);
     try writer.print("if (_pbz_seen.isSet({d})) return error.DuplicateField;\n", .{index});
     try cg.indent(writer, depth);
@@ -295,7 +302,7 @@ pub fn writeJsonSeenIndexCheck(index: usize, writer: *std.Io.Writer, depth: usiz
 
 pub fn writeJsonParseMethods(ctx: *const CodegenContext, message: *const schema.MessageDescriptor, writer: *std.Io.Writer, depth: usize) Error!void {
     try cg.indent(writer, depth);
-    try writer.writeAll("pub const JsonParseOptions = struct { ignore_unknown_fields: bool = false };\n\n");
+    try writer.writeAll("pub const JsonParseOptions = pbz.format.JsonParseOptions;\n\n");
 
     try cg.indent(writer, depth);
     try writer.writeAll("pub fn jsonParse(allocator: std.mem.Allocator, text: []const u8) !@This() {\n");
@@ -348,7 +355,9 @@ pub fn writeJsonParseMethods(ctx: *const CodegenContext, message: *const schema.
     try cg.indent(writer, depth);
     try writer.writeAll("/// Option-bearing variant of jsonParseValue for generated nested-message parsers.\n");
     try cg.indent(writer, depth);
-    try writer.writeAll("pub fn jsonParseValueWithOptions(allocator: std.mem.Allocator, arena_allocator: std.mem.Allocator, json_value: pbz.json.Value, options: @This().JsonParseOptions) anyerror!@This() {\n");
+    const use_format_context = mayUseJsonFormatContext(ctx);
+    try writer.print("pub fn jsonParseValueWithOptions(allocator: std.mem.Allocator, arena_allocator: std.mem.Allocator, json_value: pbz.json.Value, {s}: @This().JsonParseOptions) anyerror!@This() {{\n", .{if (use_format_context) "input_options" else "options"});
+    if (use_format_context) try writeJsonFormatContext(writer, depth + 1);
     try cg.indent(writer, depth + 1);
     try writer.writeAll("var self = @This().init();\n");
     try cg.indent(writer, depth + 1);
@@ -956,7 +965,7 @@ pub fn writeJsonParseMessageField(ctx: *const CodegenContext, field: *const sche
             try cg.indent(writer, depth + 2);
             try writer.writeAll("var _pbz_nested = try ");
             try cg.writeMessageTypeReferenceWithContext(ctx, type_name, writer);
-            try writer.writeAll(".jsonParseValueWithOptions(allocator, arena_allocator, item, .{ .ignore_unknown_fields = options.ignore_unknown_fields });\n");
+            try writer.writeAll(".jsonParseValueWithOptions(allocator, arena_allocator, item, options);\n");
             try cg.indent(writer, depth + 2);
             try writer.writeAll("errdefer _pbz_nested.deinit(allocator);\n");
             try cg.indent(writer, depth + 2);
@@ -988,7 +997,7 @@ pub fn writeJsonParseMessageField(ctx: *const CodegenContext, field: *const sche
         try cg.indent(writer, depth + 2);
         try writer.writeAll("var _pbz_nested = try ");
         try cg.writeMessageTypeReferenceWithContext(ctx, type_name, writer);
-        try writer.writeAll(".jsonParseValueWithOptions(arena_allocator, arena_allocator, item, .{ .ignore_unknown_fields = options.ignore_unknown_fields });\n");
+        try writer.writeAll(".jsonParseValueWithOptions(arena_allocator, arena_allocator, item, options);\n");
         try cg.indent(writer, depth + 2);
         try writer.writeAll("defer _pbz_nested.deinit(arena_allocator);\n");
         try cg.indent(writer, depth + 2);
@@ -1007,7 +1016,7 @@ pub fn writeJsonParseMessageField(ctx: *const CodegenContext, field: *const sche
             try cg.indent(writer, depth + 1);
             try writer.writeAll("var _pbz_nested = try ");
             try cg.writeMessageTypeReferenceWithContext(ctx, type_name, writer);
-            try writer.writeAll(".jsonParseValueWithOptions(allocator, arena_allocator, value, .{ .ignore_unknown_fields = options.ignore_unknown_fields });\n");
+            try writer.writeAll(".jsonParseValueWithOptions(allocator, arena_allocator, value, options);\n");
             try cg.indent(writer, depth + 1);
             try writer.writeAll("errdefer _pbz_nested.deinit(allocator);\n");
             try cg.indent(writer, depth + 1);
@@ -1026,7 +1035,7 @@ pub fn writeJsonParseMessageField(ctx: *const CodegenContext, field: *const sche
             try cg.indent(writer, depth + 1);
             try writer.writeAll("var _pbz_nested = try ");
             try cg.writeMessageTypeReferenceWithContext(ctx, type_name, writer);
-            try writer.writeAll(".jsonParseValueWithOptions(allocator, arena_allocator, value, .{ .ignore_unknown_fields = options.ignore_unknown_fields });\n");
+            try writer.writeAll(".jsonParseValueWithOptions(allocator, arena_allocator, value, options);\n");
             try cg.indent(writer, depth + 1);
             try writer.writeAll("errdefer _pbz_nested.deinit(allocator);\n");
             try cg.indent(writer, depth + 1);
@@ -1044,7 +1053,7 @@ pub fn writeJsonParseMessageField(ctx: *const CodegenContext, field: *const sche
         try cg.indent(writer, depth + 1);
         try writer.writeAll("var _pbz_nested = try ");
         try cg.writeMessageTypeReferenceWithContext(ctx, type_name, writer);
-        try writer.writeAll(".jsonParseValueWithOptions(arena_allocator, arena_allocator, value, .{ .ignore_unknown_fields = options.ignore_unknown_fields });\n");
+        try writer.writeAll(".jsonParseValueWithOptions(arena_allocator, arena_allocator, value, options);\n");
         try cg.indent(writer, depth + 1);
         try writer.writeAll("defer _pbz_nested.deinit(arena_allocator);\n");
         try cg.indent(writer, depth + 1);
@@ -1168,7 +1177,7 @@ pub fn writeJsonParseMessageExtensionField(ctx: *const CodegenContext, field: *c
         try cg.indent(writer, depth + 2);
         try writer.writeAll("var _pbz_nested = try ");
         try cg.writeMessageTypeReferenceWithContext(ctx, type_name, writer);
-        try writer.writeAll(".jsonParseValueWithOptions(arena_allocator, arena_allocator, item, .{ .ignore_unknown_fields = options.ignore_unknown_fields });\n");
+        try writer.writeAll(".jsonParseValueWithOptions(arena_allocator, arena_allocator, item, options);\n");
         try cg.indent(writer, depth + 2);
         try writer.writeAll("defer _pbz_nested.deinit(arena_allocator);\n");
         try cg.indent(writer, depth + 2);
@@ -1181,7 +1190,7 @@ pub fn writeJsonParseMessageExtensionField(ctx: *const CodegenContext, field: *c
         try cg.indent(writer, depth + 1);
         try writer.writeAll("var _pbz_nested = try ");
         try cg.writeMessageTypeReferenceWithContext(ctx, type_name, writer);
-        try writer.writeAll(".jsonParseValueWithOptions(arena_allocator, arena_allocator, value, .{ .ignore_unknown_fields = options.ignore_unknown_fields });\n");
+        try writer.writeAll(".jsonParseValueWithOptions(arena_allocator, arena_allocator, value, options);\n");
         try cg.indent(writer, depth + 1);
         try writer.writeAll("defer _pbz_nested.deinit(arena_allocator);\n");
         try cg.indent(writer, depth + 1);
@@ -1241,7 +1250,7 @@ pub fn writeJsonParseMapField(ctx: *const CodegenContext, field: *const schema.F
         try cg.indent(writer, depth + 3);
         try writer.writeAll("var parsed_value = try ");
         try cg.writeMessageTypeReferenceWithContext(ctx, type_name, writer);
-        try writer.writeAll(".jsonParseValueWithOptions(allocator, arena_allocator, map_entry.value, .{ .ignore_unknown_fields = options.ignore_unknown_fields });\n");
+        try writer.writeAll(".jsonParseValueWithOptions(allocator, arena_allocator, map_entry.value, options);\n");
         try cg.indent(writer, depth + 3);
         try writer.writeAll("errdefer parsed_value.deinit(allocator);\n");
         try cg.indent(writer, depth + 3);
@@ -1321,7 +1330,7 @@ pub fn writeJsonParseOneofField(ctx: *const CodegenContext, oneof: schema.OneofD
             if (cg.typedOneofMessageFieldWithContext(ctx, field)) |_| {
                 try writer.writeAll("{ var _pbz_nested = try ");
                 try cg.writeMessageTypeReferenceWithContext(ctx, type_name, writer);
-                try writer.writeAll(".jsonParseValueWithOptions(allocator, arena_allocator, value, .{ .ignore_unknown_fields = options.ignore_unknown_fields }); errdefer _pbz_nested.deinit(allocator); ");
+                try writer.writeAll(".jsonParseValueWithOptions(allocator, arena_allocator, value, options); errdefer _pbz_nested.deinit(allocator); ");
                 try cg.writeOneofDeinitCall(oneof.name, writer);
                 try writer.writeAll(" self.");
                 try cg.writeQuotedIdent(oneof.name, writer);
@@ -1336,7 +1345,7 @@ pub fn writeJsonParseOneofField(ctx: *const CodegenContext, oneof: schema.OneofD
             } else {
                 try writer.writeAll("{ var _pbz_nested = try ");
                 try cg.writeMessageTypeReferenceWithContext(ctx, type_name, writer);
-                try writer.writeAll(".jsonParseValueWithOptions(arena_allocator, arena_allocator, value, .{ .ignore_unknown_fields = options.ignore_unknown_fields }); defer _pbz_nested.deinit(arena_allocator); const payload = try _pbz_nested.encode(arena_allocator); ");
+                try writer.writeAll(".jsonParseValueWithOptions(arena_allocator, arena_allocator, value, options); defer _pbz_nested.deinit(arena_allocator); const payload = try _pbz_nested.encode(arena_allocator); ");
                 try cg.writeOneofDeinitCall(oneof.name, writer);
                 try writer.writeAll(" self.");
                 try cg.writeQuotedIdent(oneof.name, writer);
@@ -1470,7 +1479,7 @@ pub fn writeJsonParseMapValueExpr(ctx: *const CodegenContext, field: *const sche
                 try writer.writeAll(arena_expr);
                 try writer.writeAll(", ");
                 try writer.writeAll(value_expr);
-                try writer.writeAll(", .{ .ignore_unknown_fields = options.ignore_unknown_fields }); errdefer _pbz_nested.deinit(allocator");
+                try writer.writeAll(", options); errdefer _pbz_nested.deinit(allocator");
                 try writer.writeAll("); break :blk nested; }");
             } else {
                 try writer.writeAll("blk: { var _pbz_nested = try ");
@@ -1481,7 +1490,7 @@ pub fn writeJsonParseMapValueExpr(ctx: *const CodegenContext, field: *const sche
                 try writer.writeAll(arena_expr);
                 try writer.writeAll(", ");
                 try writer.writeAll(value_expr);
-                try writer.writeAll(", .{ .ignore_unknown_fields = options.ignore_unknown_fields }); defer _pbz_nested.deinit(");
+                try writer.writeAll(", options); defer _pbz_nested.deinit(");
                 try writer.writeAll(arena_expr);
                 try writer.writeAll("); break :blk try _pbz_nested.encode(");
                 try writer.writeAll(arena_expr);
@@ -2271,7 +2280,7 @@ pub fn writeJsonMessageField(ctx: *const CodegenContext, field: *const schema.Fi
         try writer.writeAll("if (i != 0) try writer.writeAll(\",\");\n");
         if (cg.typedRepeatedMessageFieldWithContext(ctx, field)) |_| {
             try cg.indent(writer, depth + 2);
-            try writer.writeAll("try item.jsonStringifyWithOptions(allocator, writer, .{ .enum_as_name = options.enum_as_name, .preserve_proto_field_names = options.preserve_proto_field_names, .always_print_primitive_fields = options.always_print_primitive_fields });\n");
+            try writer.writeAll("try item.jsonStringifyWithOptions(allocator, writer, options);\n");
         } else {
             try writeDecodeAndStringifyPayload(ctx, type_name, "item", writer, depth + 2);
         }
@@ -2289,7 +2298,7 @@ pub fn writeJsonMessageField(ctx: *const CodegenContext, field: *const schema.Fi
             try writer.writeAll(") |_pbz_nested| {\n");
             try writeJsonPrefix(field, writer, depth + 1);
             try cg.indent(writer, depth + 1);
-            try writer.writeAll("try _pbz_nested.jsonStringifyWithOptions(allocator, writer, .{ .enum_as_name = options.enum_as_name, .preserve_proto_field_names = options.preserve_proto_field_names, .always_print_primitive_fields = options.always_print_primitive_fields });\n");
+            try writer.writeAll("try _pbz_nested.jsonStringifyWithOptions(allocator, writer, options);\n");
             try cg.indent(writer, depth);
             try writer.writeAll("}\n");
             return;
@@ -2312,7 +2321,7 @@ pub fn writeJsonMessageField(ctx: *const CodegenContext, field: *const schema.Fi
         try cg.indent(writer, depth + 1);
         try writer.writeAll("defer _pbz_nested.deinit(allocator);\n");
         try cg.indent(writer, depth + 1);
-        try writer.writeAll("try _pbz_nested.jsonStringifyWithOptions(allocator, writer, .{ .enum_as_name = options.enum_as_name, .preserve_proto_field_names = options.preserve_proto_field_names, .always_print_primitive_fields = options.always_print_primitive_fields });\n");
+        try writer.writeAll("try _pbz_nested.jsonStringifyWithOptions(allocator, writer, options);\n");
         try cg.indent(writer, depth);
         try writer.writeAll("}\n");
     }
@@ -2328,7 +2337,7 @@ pub fn writeDecodeAndStringifyPayload(ctx: *const CodegenContext, type_name: []c
     try cg.indent(writer, depth);
     try writer.writeAll("defer _pbz_nested.deinit(allocator);\n");
     try cg.indent(writer, depth);
-    try writer.writeAll("try _pbz_nested.jsonStringifyWithOptions(allocator, writer, .{ .enum_as_name = options.enum_as_name, .preserve_proto_field_names = options.preserve_proto_field_names, .always_print_primitive_fields = options.always_print_primitive_fields });\n");
+    try writer.writeAll("try _pbz_nested.jsonStringifyWithOptions(allocator, writer, options);\n");
 }
 
 pub fn jsonMapValueSupported(ctx: *const CodegenContext, kind: schema.FieldKind) bool {
@@ -2360,13 +2369,13 @@ pub fn writeJsonMapEntryValue(ctx: *const CodegenContext, field: *const schema.F
                 return;
             }
             if (cg.typedMapMessageValueWithContext(ctx, field)) |_| {
-                try writer.print("try {s}.jsonStringifyWithOptions(allocator, writer, .{{ .enum_as_name = options.enum_as_name, .preserve_proto_field_names = options.preserve_proto_field_names, .always_print_primitive_fields = options.always_print_primitive_fields }})", .{value_expr});
+                try writer.print("try {s}.jsonStringifyWithOptions(allocator, writer, options)", .{value_expr});
             } else {
                 try writer.writeAll("var _pbz_nested = try ");
                 try cg.writeMessageTypeReferenceWithContext(ctx, name, writer);
                 try writer.writeAll(".decode(allocator, ");
                 try writer.writeAll(value_expr);
-                try writer.writeAll("); defer _pbz_nested.deinit(allocator); try _pbz_nested.jsonStringifyWithOptions(allocator, writer, .{ .enum_as_name = options.enum_as_name, .preserve_proto_field_names = options.preserve_proto_field_names, .always_print_primitive_fields = options.always_print_primitive_fields })");
+                try writer.writeAll("); defer _pbz_nested.deinit(allocator); try _pbz_nested.jsonStringifyWithOptions(allocator, writer, options)");
             }
         } else try writer.writeAll("@compileError(\"unsupported map JSON value\")"),
         else => try writer.writeAll("@compileError(\"unsupported map JSON value\")"),
@@ -2414,7 +2423,7 @@ pub fn writeJsonOneof(ctx: *const CodegenContext, message: *const schema.Message
                             try writeJsonPrefix(field, writer, depth + 2);
                             if (cg.typedOneofMessageFieldWithContext(ctx, field)) |_| {
                                 try cg.indent(writer, depth + 2);
-                                try writer.writeAll("try value.jsonStringifyWithOptions(allocator, writer, .{ .enum_as_name = options.enum_as_name, .preserve_proto_field_names = options.preserve_proto_field_names, .always_print_primitive_fields = options.always_print_primitive_fields });\n");
+                                try writer.writeAll("try value.jsonStringifyWithOptions(allocator, writer, options);\n");
                             } else {
                                 try writeDecodeAndStringifyPayload(ctx, type_name, "value", writer, depth + 2);
                             }
@@ -2503,7 +2512,7 @@ pub fn writeJsonExtensionValue(ctx: *const CodegenContext, kind: schema.FieldKin
         .message, .group => |type_name| {
             try writer.writeAll("try struct { fn write(allocator_: std.mem.Allocator, writer_: *std.Io.Writer, options_: anytype, payload_: []const u8) !void { var _pbz_nested = try ");
             try cg.writeMessageTypeReferenceWithContext(ctx, type_name, writer);
-            try writer.writeAll(".decode(allocator_, payload_); defer _pbz_nested.deinit(allocator_); try _pbz_nested.jsonStringifyWithOptions(allocator_, writer_, .{ .enum_as_name = options_.enum_as_name, .preserve_proto_field_names = options_.preserve_proto_field_names, .always_print_primitive_fields = options_.always_print_primitive_fields }); } }.write(allocator, writer, options, ");
+            try writer.writeAll(".decode(allocator_, payload_); defer _pbz_nested.deinit(allocator_); try _pbz_nested.jsonStringifyWithOptions(allocator_, writer_, options_); } }.write(allocator, writer, options, ");
             try writer.writeAll(value_expr);
             try writer.writeAll(")");
         },

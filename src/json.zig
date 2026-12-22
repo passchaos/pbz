@@ -1037,35 +1037,7 @@ fn writeKnownMessage(file: *const schema.FileDescriptor, registry: ?*const regis
     }
     if (typeNameEquals(name, "google.protobuf.Any")) {
         const any = wkt.Any{ .type_url = readStringField(message, "type_url"), .value = readBytesField(message, "value") };
-        if (any.type_url.len == 0 and any.value.len == 0) {
-            try writer.writeAll("{}");
-            return true;
-        }
-        if (resolveAnyTypeWithRegistry(file, registry, message.descriptor, any.type_url)) |descriptor| {
-            var nested = dynamic.DynamicMessage.init(message.allocator, descriptor);
-            defer nested.deinit();
-            const payload_file = registry_mod.messageDefiningFile(file, registry, descriptor);
-            if (registry) |reg| {
-                try nested.decodeWithRegistry(payload_file, reg, any.value);
-            } else {
-                try nested.decode(payload_file, any.value);
-            }
-            try writer.writeAll("{\"@type\":");
-            try std.json.Stringify.value(any.type_url, .{}, writer);
-            const type_name = anyTypeName(any.type_url);
-            if (anyUsesValueEnvelope(type_name)) {
-                try writer.writeAll(",\"value\":");
-                if (!try writeKnownMessage(payload_file, registry, type_name, &nested, options, writer)) {
-                    try writeMessage(payload_file, registry, &nested, options, writer);
-                }
-            } else {
-                var first = false;
-                try writeMessageContents(payload_file, registry, &nested, options, writer, &first);
-            }
-            try writer.writeAll("}");
-            return true;
-        }
-        try writeStandaloneAnyJson(message.allocator, any, writer);
+        try writeAnyWithRegistry(message.allocator, file, registry, message.descriptor, any, options, writer);
         return true;
     }
     if (typeNameEquals(name, "google.protobuf.FieldMask")) {
@@ -1095,6 +1067,47 @@ fn writeKnownMessage(file: *const schema.FileDescriptor, registry: ?*const regis
         return true;
     }
     return false;
+}
+
+/// Write an Any value without copying its type URL, payload or JSON output.
+pub fn writeAnyWithRegistry(
+    allocator: std.mem.Allocator,
+    file: *const schema.FileDescriptor,
+    registry: ?*const registry_mod.Registry,
+    current: *const schema.MessageDescriptor,
+    any: wkt.Any,
+    options: Options,
+    writer: *std.Io.Writer,
+) Error!void {
+    if (any.type_url.len == 0 and any.value.len == 0) {
+        try writer.writeAll("{}");
+        return;
+    }
+    if (resolveAnyTypeWithRegistry(file, registry, current, any.type_url)) |descriptor| {
+        var nested = dynamic.DynamicMessage.init(allocator, descriptor);
+        defer nested.deinit();
+        const payload_file = registry_mod.messageDefiningFile(file, registry, descriptor);
+        if (registry) |reg| {
+            try nested.decodeWithRegistry(payload_file, reg, any.value);
+        } else {
+            try nested.decode(payload_file, any.value);
+        }
+        try writer.writeAll("{\"@type\":");
+        try std.json.Stringify.value(any.type_url, .{}, writer);
+        const type_name = anyTypeName(any.type_url);
+        if (anyUsesValueEnvelope(type_name)) {
+            try writer.writeAll(",\"value\":");
+            if (!try writeKnownMessage(payload_file, registry, type_name, &nested, options, writer)) {
+                try writeMessage(payload_file, registry, &nested, options, writer);
+            }
+        } else {
+            var first = false;
+            try writeMessageContents(payload_file, registry, &nested, options, writer, &first);
+        }
+        try writer.writeAll("}");
+        return;
+    }
+    try writeStandaloneAnyJson(allocator, any, writer);
 }
 
 fn writeStandaloneAnyJson(allocator: std.mem.Allocator, any: wkt.Any, writer: *std.Io.Writer) Error!void {

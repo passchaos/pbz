@@ -329,19 +329,19 @@ test "codegen with registry emits imported message type refs and accessors" {
     try std.testing.expect(std.mem.indexOf(u8, content, ".picked => |value| { const payload_len = value.encodedSize(); try w.writeTag(4, .length_delimited); try w.writeVarint(payload_len); try value.writeDeterministicTo(allocator, w); },") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "try entry.value_ptr.validateRequiredRecursive(allocator);") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, ".picked => |_pbz_nested| try _pbz_nested.validateRequiredRecursive(allocator),") != null);
-    try std.testing.expect(std.mem.indexOf(u8, content, "var _pbz_nested = try imports.common_proto.demo.common.User.jsonParseValueWithOptions(allocator, arena_allocator, value, .{ .ignore_unknown_fields = options.ignore_unknown_fields })") != null);
-    try std.testing.expect(std.mem.indexOf(u8, content, "var _pbz_nested = try imports.common_proto.demo.common.User.Profile.jsonParseValueWithOptions(allocator, arena_allocator, item, .{ .ignore_unknown_fields = options.ignore_unknown_fields })") != null);
-    try std.testing.expect(std.mem.indexOf(u8, content, "var parsed_value = try imports.common_proto.demo.common.User.Profile.jsonParseValueWithOptions(allocator, arena_allocator, map_entry.value, .{ .ignore_unknown_fields = options.ignore_unknown_fields });") != null);
+    try std.testing.expect(std.mem.indexOf(u8, content, "var _pbz_nested = try imports.common_proto.demo.common.User.jsonParseValueWithOptions(allocator, arena_allocator, value, options)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, content, "var _pbz_nested = try imports.common_proto.demo.common.User.Profile.jsonParseValueWithOptions(allocator, arena_allocator, item, options)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, content, "var parsed_value = try imports.common_proto.demo.common.User.Profile.jsonParseValueWithOptions(allocator, arena_allocator, map_entry.value, options);") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "errdefer parsed_value.deinit(allocator);") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, ".{ .key = map_entry.key, .value = parsed_value }") != null);
-    try std.testing.expect(std.mem.indexOf(u8, content, "var _pbz_nested = try imports.common_proto.demo.common.User.jsonParseValueWithOptions(allocator, arena_allocator, value, .{ .ignore_unknown_fields = options.ignore_unknown_fields });") != null);
+    try std.testing.expect(std.mem.indexOf(u8, content, "var _pbz_nested = try imports.common_proto.demo.common.User.jsonParseValueWithOptions(allocator, arena_allocator, value, options);") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "self._pbzDeinitOneof_pick(allocator);") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "self.pick = .{ .picked = _pbz_nested };") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "if (self.user) |_pbz_nested|") != null);
-    try std.testing.expect(std.mem.indexOf(u8, content, "try entry.value.jsonStringifyWithOptions(allocator, writer, .{ .enum_as_name = options.enum_as_name, .preserve_proto_field_names = options.preserve_proto_field_names, .always_print_primitive_fields = options.always_print_primitive_fields })") != null);
-    try std.testing.expect(std.mem.indexOf(u8, content, "try value.jsonStringifyWithOptions(allocator, writer, .{ .enum_as_name = options.enum_as_name, .preserve_proto_field_names = options.preserve_proto_field_names, .always_print_primitive_fields = options.always_print_primitive_fields });") != null);
-    try std.testing.expect(std.mem.indexOf(u8, content, "var _pbz_nested = try imports.common_proto.demo.common.User.parseTextWithOptions(allocator, block, .{ .ignore_unknown_fields = options.ignore_unknown_fields })") != null);
-    try std.testing.expect(std.mem.indexOf(u8, content, "var _pbz_nested = try imports.common_proto.demo.common.User.Profile.parseTextWithOptions(allocator, block, .{ .ignore_unknown_fields = options.ignore_unknown_fields })") != null);
+    try std.testing.expect(std.mem.indexOf(u8, content, "try entry.value.jsonStringifyWithOptions(allocator, writer, options)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, content, "try value.jsonStringifyWithOptions(allocator, writer, options);") != null);
+    try std.testing.expect(std.mem.indexOf(u8, content, "var _pbz_nested = try imports.common_proto.demo.common.User.parseTextWithOptions(allocator, block, options)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, content, "var _pbz_nested = try imports.common_proto.demo.common.User.Profile.parseTextWithOptions(allocator, block, options)") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "errdefer _pbz_nested.deinit(allocator);") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "self._pbzDeinitOneof_pick(allocator);") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "self.pick = .{ .picked = _pbz_nested };") != null);
@@ -643,7 +643,7 @@ test "codegen with registry emits extension type refs" {
     try std.testing.expect(std.mem.indexOf(u8, content, "try appendAllOn(message, allocator, _pbz_raw);") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "pub fn replaceAllEnumsOn(message: *imports.common_proto.demo.common.Host, allocator: std.mem.Allocator, values: []const @\"demo.common.Role\") !void") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "try replaceAllOn(message, allocator, _pbz_raw);") != null);
-    try std.testing.expect(std.mem.indexOf(u8, content, "var _pbz_nested = try imports.common_proto.demo.common.Note.parseTextWithOptions(allocator, block, .{ .ignore_unknown_fields = options.ignore_unknown_fields });") != null);
+    try std.testing.expect(std.mem.indexOf(u8, content, "var _pbz_nested = try imports.common_proto.demo.common.Note.parseTextWithOptions(allocator, block, options);") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "var _pbz_nested = try imports.common_proto.demo.common.Note.decode(allocator, payload);") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "var _pbz_nested = try imports.common_proto.demo.common.Note.jsonParseValueWithOptions(arena_allocator, arena_allocator") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "var _pbz_nested = try imports.common_proto.demo.common.Note.decode(allocator_, payload_);") != null);
@@ -1401,7 +1401,7 @@ test "codegen emits message payload fields and encoders" {
     try std.testing.expect(std.mem.indexOf(u8, content, "for (self.children) |item| { const payload_len = item.encodedSize(); try w.writeTag(2, .length_delimited); try w.writeVarint(payload_len); try item.writeTo(w); }") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "pub fn jsonStringifyWithAllocator(self: @This(), allocator: std.mem.Allocator, writer: *std.Io.Writer) !void") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "if (self.child) |_pbz_nested|") != null);
-    try std.testing.expect(std.mem.indexOf(u8, content, "try _pbz_nested.jsonStringifyWithOptions(allocator, writer, .{ .enum_as_name = options.enum_as_name, .preserve_proto_field_names = options.preserve_proto_field_names, .always_print_primitive_fields = options.always_print_primitive_fields })") != null);
+    try std.testing.expect(std.mem.indexOf(u8, content, "try _pbz_nested.jsonStringifyWithOptions(allocator, writer, options)") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "if (self.children.len != 0 or options.always_print_primitive_fields)") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "for (self.children, 0..) |item, i|") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, ".picked => |value|") != null);
@@ -1476,7 +1476,7 @@ test "codegen emits basic TextFormat formatters" {
     try std.testing.expect(std.mem.indexOf(u8, content, "try writer.writeAll(\"alias: \"); try @This().textWriteQuotedBytes(value, writer);") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "try writer.writeAll(\"picked: \"); try @This().textWriteEnum(writer, value, &.{\"UNKNOWN\", \"ADMIN\"}, &.{0, 1}, options.enum_as_name);") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "pub fn parseText(allocator: std.mem.Allocator, text: []const u8) anyerror!@This()") != null);
-    try std.testing.expect(std.mem.indexOf(u8, content, "pub const TextParseOptions = struct { ignore_unknown_fields: bool = false };") != null);
+    try std.testing.expect(std.mem.indexOf(u8, content, "pub const TextParseOptions = pbz.format.TextParseOptions;") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "pub fn parseTextWithOptions(allocator: std.mem.Allocator, text: []const u8, options: @This().TextParseOptions) anyerror!@This()") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "pub fn parseTextInitializedWithOptions(allocator: std.mem.Allocator, text: []const u8, options: @This().TextParseOptions) !@This()") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "if (options.ignore_unknown_fields) continue;") != null);
@@ -1536,7 +1536,7 @@ test "codegen emits basic TextFormat formatters" {
     try std.testing.expect(std.mem.indexOf(u8, content, "fn textEnum(value: []const u8, comptime names: []const []const u8, comptime numbers: []const i32, comptime closed: bool) !i32") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "if (@This().textBlockField(line, \"child\"))") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "const block = try @This().textBlock(allocator, &lines, text_has_comments);") != null);
-    try std.testing.expect(std.mem.indexOf(u8, content, "var _pbz_nested = try Child.parseTextWithOptions(allocator, block, .{ .ignore_unknown_fields = options.ignore_unknown_fields });") != null);
+    try std.testing.expect(std.mem.indexOf(u8, content, "var _pbz_nested = try Child.parseTextWithOptions(allocator, block, options);") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "errdefer _pbz_nested.deinit(allocator);") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "try children_list.append(allocator, _pbz_nested);") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "if (self.child) |*existing| { try existing.mergeFrom(allocator, _pbz_nested); _pbz_nested.deinit(allocator); } else { self.child = _pbz_nested; }") != null);
@@ -1776,7 +1776,7 @@ test "codegen emits map JSON stringify and parse helpers" {
     try std.testing.expect(std.mem.indexOf(u8, content, "try @This().jsonWriteString(writer, entry.value)") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "try writer.writeAll(if (entry.key) \"\\\"true\\\"\" else \"\\\"false\\\"\")") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "try @This().jsonWriteEnum(writer, entry.value, &.{\"UNKNOWN\", \"ADMIN\"}, &.{0, 1}, options.enum_as_name)") != null);
-    try std.testing.expect(std.mem.indexOf(u8, content, "try entry.value.jsonStringifyWithOptions(allocator, writer, .{ .enum_as_name = options.enum_as_name, .preserve_proto_field_names = options.preserve_proto_field_names, .always_print_primitive_fields = options.always_print_primitive_fields })") != null);
+    try std.testing.expect(std.mem.indexOf(u8, content, "try entry.value.jsonStringifyWithOptions(allocator, writer, options)") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "const object_value = switch (value) { .object => |map_object| map_object, else => return error.TypeMismatch }") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "try @This().putMapEntry_counts(allocator, &self.counts, .{ .key = map_entry.key, .value = try @This().jsonInt(i32, map_entry.value) })") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "try self.counts.ensureUnusedCapacity(allocator, object_value.count());") != null);
@@ -1786,7 +1786,7 @@ test "codegen emits map JSON stringify and parse helpers" {
     try std.testing.expect(std.mem.indexOf(u8, content, "try @This().jsonMapKeyBool(map_entry.key)") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "const parsed_value = @This().jsonEnum(map_entry.value, &.{\"UNKNOWN\", \"ADMIN\"}, &.{0, 1}, false) catch |err| { if (options.ignore_unknown_fields) continue; return err; };") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "try @This().putMapEntry_flags(allocator, &self.flags, .{ .key = try @This().jsonMapKeyBool(map_entry.key), .value = parsed_value });") != null);
-    try std.testing.expect(std.mem.indexOf(u8, content, "var parsed_value = try Child.jsonParseValueWithOptions(allocator, arena_allocator, map_entry.value, .{ .ignore_unknown_fields = options.ignore_unknown_fields });") != null);
+    try std.testing.expect(std.mem.indexOf(u8, content, "var parsed_value = try Child.jsonParseValueWithOptions(allocator, arena_allocator, map_entry.value, options);") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "errdefer parsed_value.deinit(allocator);") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "try @This().putMapEntry_kids(allocator, &self.kids, .{ .key = map_entry.key, .value = parsed_value });") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "try self.kids.ensureUnusedCapacity(allocator, object_value.count());") != null);
@@ -2072,7 +2072,7 @@ test "codegen emits typed json stringify and parse methods" {
     defer allocator.free(content);
     try std.testing.expect(std.mem.indexOf(u8, content, "pub fn jsonStringifyAlloc(self: @This(), allocator: std.mem.Allocator) ![]u8") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "pub fn jsonStringify(self: @This(), writer: *std.Io.Writer) !void") != null);
-    try std.testing.expect(std.mem.indexOf(u8, content, "pub const JsonStringifyOptions = struct { enum_as_name: bool = true, preserve_proto_field_names: bool = false, always_print_primitive_fields: bool = false };") != null);
+    try std.testing.expect(std.mem.indexOf(u8, content, "pub const JsonStringifyOptions = pbz.format.JsonStringifyOptions;") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "try writer.writeAll(if (first) \"\\\"id\\\":\" else \",\\\"id\\\":\"); first = false;") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "if (options.preserve_proto_field_names) \"\\\"id\\\":\" else \"\\\"id\\\":\"") == null);
     try std.testing.expect(std.mem.indexOf(u8, content, "if (options.preserve_proto_field_names) (if (first) \"\\\"user_id\\\":\" else \",\\\"user_id\\\":\") else (if (first) \"\\\"userId\\\":\" else \",\\\"userId\\\":\")") != null);
@@ -2091,7 +2091,7 @@ test "codegen emits typed json stringify and parse methods" {
     try std.testing.expect(std.mem.indexOf(u8, content, "pub fn jsonParse(allocator: std.mem.Allocator, text: []const u8) !@This()") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "const owned_text = try arena.allocator().dupe(u8, text)") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "pbz.json.parseValueTree(arena.allocator(), owned_text, .{})") != null);
-    try std.testing.expect(std.mem.indexOf(u8, content, "pub const JsonParseOptions = struct { ignore_unknown_fields: bool = false };") != null);
+    try std.testing.expect(std.mem.indexOf(u8, content, "pub const JsonParseOptions = pbz.format.JsonParseOptions;") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "pub fn jsonParseWithOptions(allocator: std.mem.Allocator, text: []const u8, options: @This().JsonParseOptions) !@This()") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "var self = try @This().jsonParseValueWithOptions(allocator, arena.allocator(), parsed, options)") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "self._json_arena = arena") != null);
@@ -2390,7 +2390,7 @@ test "codegen emits proto2 extension metadata" {
     try std.testing.expect(std.mem.indexOf(u8, content, "const raw = try extensions.tag.encodeRaw(allocator, try @This().textUnquote(try self._pbzOwnedAllocator(allocator), raw_value));") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "const raw = try extensions.nums.encodeRaw(allocator, try @This().textInt(i32, raw_value));") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "if (@This().textBlockField(line, \"[demo.note]\") or @This().textBlockField(line, \"[note]\"))") != null);
-    try std.testing.expect(std.mem.indexOf(u8, content, "var _pbz_nested = try Note.parseTextWithOptions(allocator, block, .{ .ignore_unknown_fields = options.ignore_unknown_fields });") != null);
+    try std.testing.expect(std.mem.indexOf(u8, content, "var _pbz_nested = try Note.parseTextWithOptions(allocator, block, options);") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "const raw = try extensions.note.encodeRaw(allocator, payload);") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "if (std.mem.eql(u8, key, \"[demo.tag]\") or std.mem.eql(u8, key, \"[tag]\")) {") != null);
     try std.testing.expect(std.mem.indexOf(u8, content, "try self.clearUnknownFieldsByNumber(allocator, extensions.tag.number); continue;") != null);

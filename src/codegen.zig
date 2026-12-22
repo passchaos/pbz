@@ -72,11 +72,13 @@ pub fn generateZigFileWithContext(ctx: CodegenContext) Error![]u8 {
             try resolveImportedEnumsForCodegen(arena.allocator(), &descriptor_file, registry);
         }
         try writeGeneratedFileDescriptor(&active_ctx, &descriptor_file, &out.writer, 0);
+        try decl_emit.writeGeneratedFileContext(&active_ctx, &out.writer);
     }
     try writePackagedFileDecls(&active_ctx, &out.writer, 0);
-    try json_emit.writeFileRegistryHelper(&active_ctx, &out.writer);
-    try json_emit.writeWktJsonHelpers(&active_ctx, &out.writer);
-    try json_emit.writeAnyJsonHelpers(&active_ctx, &out.writer);
+    if (active_ctx.emit_json) {
+        try json_emit.writeWktJsonHelpers(&active_ctx, &out.writer);
+        try json_emit.writeAnyJsonHelpers(&active_ctx, &out.writer);
+    }
     return try finalizeGeneratedZig(ctx.allocator, try out.toOwnedSlice());
 }
 

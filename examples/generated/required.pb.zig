@@ -32,6 +32,21 @@ pub fn decodeFileDescriptor(allocator: std.mem.Allocator) !pbz.schema.FileDescri
     return pbz.decodeFileDescriptorProto(allocator, &file_descriptor_proto);
 }
 
+pub const pbz_format_file: pbz.format.GeneratedFile = .{
+    .name = "required.proto",
+    .descriptor_proto = &file_descriptor_proto,
+    .imports = &.{
+    },
+};
+
+/// Prepare the descriptors for reuse across JSON and TextFormat operations.
+/// The caller owns the context and must call deinit().
+pub fn initFormatContext(allocator: std.mem.Allocator) !pbz.format.Context {
+    var context = pbz.format.Context.init(allocator, &pbz_format_file);
+    try context.prepare();
+    return context;
+}
+
 pub const demo = struct {
     pub const required = struct {
         pub const Child = struct {
@@ -107,12 +122,17 @@ pub const demo = struct {
 
             /// Full JSON parser backed by the dynamic parser.
             pub fn jsonParseConformant(allocator: std.mem.Allocator, text: []const u8) !@This() {
-                var file = try pbz_generated_file.decodeFileDescriptor(allocator);
-                defer file.deinit();
-                const message_descriptor = @This().descriptor(&file) orelse return error.TypeMismatch;
-                var dynamic = try pbz.json.parseAlloc(allocator, &file, message_descriptor, text, .{});
+                return try @This().jsonParseConformantWithOptions(allocator, text, .{});
+            }
+
+            pub fn jsonParseConformantWithOptions(allocator: std.mem.Allocator, text: []const u8, options: @This().JsonParseOptions) !@This() {
+                var local_context = pbz.format.Context.init(allocator, &pbz_format_file);
+                defer local_context.deinit();
+                const format = try (options.format_context orelse &local_context).resolve(&pbz_format_file);
+                const message_descriptor = @This().descriptor(format.file) orelse return error.TypeMismatch;
+                var dynamic = try pbz.json.parseAllocWithRegistry(allocator, format.file, format.registry, message_descriptor, text, .{ .ignore_unknown_fields = options.ignore_unknown_fields });
                 defer dynamic.deinit();
-                return try @This().fromDynamic(allocator, &file, &dynamic);
+                return try format.fromDynamic(@This(), allocator, &dynamic);
             }
 
             id: i32 = 0,
@@ -445,7 +465,7 @@ pub const demo = struct {
                 _ = &allocator;
             }
 
-            pub const JsonStringifyOptions = struct { enum_as_name: bool = true, preserve_proto_field_names: bool = false, always_print_primitive_fields: bool = false };
+            pub const JsonStringifyOptions = pbz.format.JsonStringifyOptions;
 
             pub fn jsonStringifyAlloc(self: @This(), allocator: std.mem.Allocator) ![]u8 {
                 return try self.jsonStringifyAllocWithOptions(allocator, .{});
@@ -484,7 +504,7 @@ pub const demo = struct {
                 try writer.writeAll("}");
             }
 
-            pub const JsonParseOptions = struct { ignore_unknown_fields: bool = false };
+            pub const JsonParseOptions = pbz.format.JsonParseOptions;
 
             pub fn jsonParse(allocator: std.mem.Allocator, text: []const u8) !@This() {
                 return try @This().jsonParseWithOptions(allocator, text, .{});
@@ -1157,30 +1177,29 @@ fn jsonWriteString(writer: *std.Io.Writer, value: []const u8) !void {
                 }
             }
 
-            pub const TextParseOptions = struct { ignore_unknown_fields: bool = false };
+            pub const TextParseOptions = pbz.format.TextParseOptions;
 
             pub fn parseText(allocator: std.mem.Allocator, text: []const u8) anyerror!@This() {
                 return try @This().parseTextWithOptions(allocator, text, .{});
             }
 
             pub fn parseTextWithOptions(allocator: std.mem.Allocator, text: []const u8, options: @This().TextParseOptions) anyerror!@This() {
-                return @This().parseTextFastWithOptions(allocator, text, options) catch @This().parseTextConformantWithOptions(allocator, text, options);
+                if (options.ignore_unknown_fields) return @This().parseTextConformantWithOptions(allocator, text, options);
+                return @This().parseTextFastWithOptions(allocator, text, options) catch |err| switch (err) { error.OutOfMemory => return err, else => @This().parseTextConformantWithOptions(allocator, text, options) };
             }
 
             pub fn parseTextConformantWithOptions(allocator: std.mem.Allocator, text: []const u8, options: @This().TextParseOptions) anyerror!@This() {
-                _ = options;
-                var arena = std.heap.ArenaAllocator.init(allocator);
-                defer arena.deinit();
-                var registry: pbz.Registry = undefined;
-                const file = try _pbzFileRegistry(arena.allocator(), &registry);
-                defer registry.deinit();
-                const message_descriptor = @This().descriptor(file) orelse return error.TypeMismatch;
-                var dynamic = try pbz.text.parseAllocWithRegistry(allocator, file, &registry, message_descriptor, text);
+                var local_context = pbz.format.Context.init(allocator, &pbz_format_file);
+                defer local_context.deinit();
+                const format = try (options.format_context orelse &local_context).resolve(&pbz_format_file);
+                const message_descriptor = @This().descriptor(format.file) orelse return error.TypeMismatch;
+                var dynamic = try pbz.text.parseAllocWithRegistryAndOptions(allocator, format.file, format.registry, message_descriptor, text, .{ .ignore_unknown_fields = options.ignore_unknown_fields });
                 defer dynamic.deinit();
-                return try @This().fromDynamic(allocator, file, &dynamic);
+                return try format.fromDynamic(@This(), allocator, &dynamic);
             }
 
             fn parseTextFastWithOptions(allocator: std.mem.Allocator, text: []const u8, options: @This().TextParseOptions) anyerror!@This() {
+                _ = &options;
                 var self = @This().init();
                 errdefer self.deinit(allocator);
                 var _unknown_fields_list: std.ArrayList([]const u8) = .empty;
@@ -1205,7 +1224,6 @@ fn jsonWriteString(writer: *std.Io.Writer, value: []const u8) !void {
                     }
                     if (try @This().textUnknownField(allocator, line)) |raw| { try pbz.wire.appendOwnedRawField(allocator, &_unknown_fields_list, raw); continue; }
                     if (try @This().textUnknownGroup(allocator, line, &lines, text_has_comments)) |raw| { try pbz.wire.appendOwnedRawField(allocator, &_unknown_fields_list, raw); continue; }
-                    if (options.ignore_unknown_fields) continue;
                     return error.UnknownField;
                 }
                 self._unknown_fields = try pbz.wire.rawFieldListToOwnedSlice(allocator, &_unknown_fields_list);
@@ -1318,12 +1336,17 @@ fn jsonWriteString(writer: *std.Io.Writer, value: []const u8) !void {
 
             /// Full JSON parser backed by the dynamic parser.
             pub fn jsonParseConformant(allocator: std.mem.Allocator, text: []const u8) !@This() {
-                var file = try pbz_generated_file.decodeFileDescriptor(allocator);
-                defer file.deinit();
-                const message_descriptor = @This().descriptor(&file) orelse return error.TypeMismatch;
-                var dynamic = try pbz.json.parseAlloc(allocator, &file, message_descriptor, text, .{});
+                return try @This().jsonParseConformantWithOptions(allocator, text, .{});
+            }
+
+            pub fn jsonParseConformantWithOptions(allocator: std.mem.Allocator, text: []const u8, options: @This().JsonParseOptions) !@This() {
+                var local_context = pbz.format.Context.init(allocator, &pbz_format_file);
+                defer local_context.deinit();
+                const format = try (options.format_context orelse &local_context).resolve(&pbz_format_file);
+                const message_descriptor = @This().descriptor(format.file) orelse return error.TypeMismatch;
+                var dynamic = try pbz.json.parseAllocWithRegistry(allocator, format.file, format.registry, message_descriptor, text, .{ .ignore_unknown_fields = options.ignore_unknown_fields });
                 defer dynamic.deinit();
-                return try @This().fromDynamic(allocator, &file, &dynamic);
+                return try format.fromDynamic(@This(), allocator, &dynamic);
             }
 
             name: []const u8 = "",
@@ -1718,7 +1741,7 @@ fn jsonWriteString(writer: *std.Io.Writer, value: []const u8) !void {
                 for (self.history) |_pbz_nested| try _pbz_nested.validateRequiredRecursive(allocator);
             }
 
-            pub const JsonStringifyOptions = struct { enum_as_name: bool = true, preserve_proto_field_names: bool = false, always_print_primitive_fields: bool = false };
+            pub const JsonStringifyOptions = pbz.format.JsonStringifyOptions;
 
             pub fn jsonStringifyAlloc(self: @This(), allocator: std.mem.Allocator) ![]u8 {
                 return try self.jsonStringifyAllocWithOptions(allocator, .{});
@@ -1751,21 +1774,21 @@ fn jsonWriteString(writer: *std.Io.Writer, value: []const u8) !void {
                 }
                 if (self.child) |_pbz_nested| {
                     try writer.writeAll(if (first) "\"child\":" else ",\"child\":"); first = false;
-                    try _pbz_nested.jsonStringifyWithOptions(allocator, writer, .{ .enum_as_name = options.enum_as_name, .preserve_proto_field_names = options.preserve_proto_field_names, .always_print_primitive_fields = options.always_print_primitive_fields });
+                    try _pbz_nested.jsonStringifyWithOptions(allocator, writer, options);
                 }
                 if (self.history.len != 0 or options.always_print_primitive_fields) {
                     try writer.writeAll(if (first) "\"history\":" else ",\"history\":"); first = false;
                     try writer.writeAll("[");
                     for (self.history, 0..) |item, i| {
                         if (i != 0) try writer.writeAll(",");
-                        try item.jsonStringifyWithOptions(allocator, writer, .{ .enum_as_name = options.enum_as_name, .preserve_proto_field_names = options.preserve_proto_field_names, .always_print_primitive_fields = options.always_print_primitive_fields });
+                        try item.jsonStringifyWithOptions(allocator, writer, options);
                     }
                     try writer.writeAll("]");
                 }
                 try writer.writeAll("}");
             }
 
-            pub const JsonParseOptions = struct { ignore_unknown_fields: bool = false };
+            pub const JsonParseOptions = pbz.format.JsonParseOptions;
 
             pub fn jsonParse(allocator: std.mem.Allocator, text: []const u8) !@This() {
                 return try @This().jsonParseWithOptions(allocator, text, .{});
@@ -1856,7 +1879,7 @@ fn jsonWriteString(writer: *std.Io.Writer, value: []const u8) !void {
                     if (key.len == 5 and std.mem.eql(u8, key, "child")) {
                         if (_pbz_seen.isSet(1)) return error.DuplicateField;
                         _pbz_seen.set(1);
-                        var _pbz_nested = try Child.jsonParseValueWithOptions(allocator, arena_allocator, value, .{ .ignore_unknown_fields = options.ignore_unknown_fields });
+                        var _pbz_nested = try Child.jsonParseValueWithOptions(allocator, arena_allocator, value, options);
                         errdefer _pbz_nested.deinit(allocator);
                         if (self.child) |*existing| { try existing.mergeFrom(allocator, _pbz_nested); _pbz_nested.deinit(allocator); } else { self.child = _pbz_nested; }
                         continue;
@@ -1869,7 +1892,7 @@ fn jsonWriteString(writer: *std.Io.Writer, value: []const u8) !void {
                         errdefer { for (list.items) |item| { var mutable = item; mutable.deinit(allocator); } list.deinit(allocator); }
                         try list.ensureTotalCapacity(allocator, array.items.len);
                         for (array.items) |item| {
-                            var _pbz_nested = try Child.jsonParseValueWithOptions(allocator, arena_allocator, item, .{ .ignore_unknown_fields = options.ignore_unknown_fields });
+                            var _pbz_nested = try Child.jsonParseValueWithOptions(allocator, arena_allocator, item, options);
                             errdefer _pbz_nested.deinit(allocator);
                             try list.append(allocator, _pbz_nested);
                         }
@@ -2468,30 +2491,29 @@ fn jsonWriteString(writer: *std.Io.Writer, value: []const u8) !void {
                 }
             }
 
-            pub const TextParseOptions = struct { ignore_unknown_fields: bool = false };
+            pub const TextParseOptions = pbz.format.TextParseOptions;
 
             pub fn parseText(allocator: std.mem.Allocator, text: []const u8) anyerror!@This() {
                 return try @This().parseTextWithOptions(allocator, text, .{});
             }
 
             pub fn parseTextWithOptions(allocator: std.mem.Allocator, text: []const u8, options: @This().TextParseOptions) anyerror!@This() {
-                return @This().parseTextFastWithOptions(allocator, text, options) catch @This().parseTextConformantWithOptions(allocator, text, options);
+                if (options.ignore_unknown_fields) return @This().parseTextConformantWithOptions(allocator, text, options);
+                return @This().parseTextFastWithOptions(allocator, text, options) catch |err| switch (err) { error.OutOfMemory => return err, else => @This().parseTextConformantWithOptions(allocator, text, options) };
             }
 
             pub fn parseTextConformantWithOptions(allocator: std.mem.Allocator, text: []const u8, options: @This().TextParseOptions) anyerror!@This() {
-                _ = options;
-                var arena = std.heap.ArenaAllocator.init(allocator);
-                defer arena.deinit();
-                var registry: pbz.Registry = undefined;
-                const file = try _pbzFileRegistry(arena.allocator(), &registry);
-                defer registry.deinit();
-                const message_descriptor = @This().descriptor(file) orelse return error.TypeMismatch;
-                var dynamic = try pbz.text.parseAllocWithRegistry(allocator, file, &registry, message_descriptor, text);
+                var local_context = pbz.format.Context.init(allocator, &pbz_format_file);
+                defer local_context.deinit();
+                const format = try (options.format_context orelse &local_context).resolve(&pbz_format_file);
+                const message_descriptor = @This().descriptor(format.file) orelse return error.TypeMismatch;
+                var dynamic = try pbz.text.parseAllocWithRegistryAndOptions(allocator, format.file, format.registry, message_descriptor, text, .{ .ignore_unknown_fields = options.ignore_unknown_fields });
                 defer dynamic.deinit();
-                return try @This().fromDynamic(allocator, file, &dynamic);
+                return try format.fromDynamic(@This(), allocator, &dynamic);
             }
 
             fn parseTextFastWithOptions(allocator: std.mem.Allocator, text: []const u8, options: @This().TextParseOptions) anyerror!@This() {
+                _ = &options;
                 var self = @This().init();
                 errdefer self.deinit(allocator);
                 var history_list: std.ArrayList(Child) = .empty;
@@ -2515,14 +2537,14 @@ fn jsonWriteString(writer: *std.Io.Writer, value: []const u8) !void {
                     if (@This().textBlockField(line, "child")) {
                         const block = try @This().textBlock(allocator, &lines, text_has_comments);
                         defer allocator.free(block);
-                        var _pbz_nested = try Child.parseTextWithOptions(allocator, block, .{ .ignore_unknown_fields = options.ignore_unknown_fields });
+                        var _pbz_nested = try Child.parseTextWithOptions(allocator, block, options);
                         if (self.child) |*existing| { defer _pbz_nested.deinit(allocator); try existing.mergeFrom(allocator, _pbz_nested); } else { errdefer _pbz_nested.deinit(allocator); self.child = _pbz_nested; }
                         continue;
                     }
                     if (@This().textBlockField(line, "history")) {
                         const block = try @This().textBlock(allocator, &lines, text_has_comments);
                         defer allocator.free(block);
-                        var _pbz_nested = try Child.parseTextWithOptions(allocator, block, .{ .ignore_unknown_fields = options.ignore_unknown_fields });
+                        var _pbz_nested = try Child.parseTextWithOptions(allocator, block, options);
                         {
                             errdefer _pbz_nested.deinit(allocator);
                             try history_list.append(allocator, _pbz_nested);
@@ -2531,7 +2553,6 @@ fn jsonWriteString(writer: *std.Io.Writer, value: []const u8) !void {
                     }
                     if (try @This().textUnknownField(allocator, line)) |raw| { try pbz.wire.appendOwnedRawField(allocator, &_unknown_fields_list, raw); continue; }
                     if (try @This().textUnknownGroup(allocator, line, &lines, text_has_comments)) |raw| { try pbz.wire.appendOwnedRawField(allocator, &_unknown_fields_list, raw); continue; }
-                    if (options.ignore_unknown_fields) continue;
                     return error.UnknownField;
                 }
                 self.history = if (history_list.items.len != 0 and history_list.items.len == history_list.capacity) history_list.toOwnedSliceAssert() else try history_list.toOwnedSlice(allocator);
@@ -2558,11 +2579,3 @@ fn jsonWriteString(writer: *std.Io.Writer, value: []const u8) !void {
     };
 
 };
-
-fn _pbzFileRegistry(arena: std.mem.Allocator, registry_out: *pbz.Registry) !*pbz.schema.FileDescriptor {
-    registry_out.* = pbz.Registry.init(arena);
-    const file = try arena.create(pbz.schema.FileDescriptor);
-    file.* = try pbz_generated_file.decodeFileDescriptor(arena);
-    try registry_out.addFile(file);
-    return file;
-}

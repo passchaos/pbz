@@ -70,6 +70,42 @@ pub fn main() !void {
     defer text_roundtrip.deinit(allocator);
     try std.testing.expectEqual(@as(i32, 7), text_roundtrip.direct_leaf.?.id);
     try std.testing.expectEqual(@as(i32, 8), text_roundtrip.mid.?.leaf.?.id);
+
+    var context = try app_pb.initFormatContext(allocator);
+    defer context.deinit();
+    var conformant_json = try app.App.jsonParseConformantWithOptions(
+        allocator,
+        "{\"directLeaf\":{\"id\":9},\"mid\":{\"leaf\":{\"id\":10}}}",
+        .{ .format_context = &context },
+    );
+    defer conformant_json.deinit(allocator);
+    try std.testing.expectEqual(@as(i32, 9), conformant_json.direct_leaf.?.id);
+    try std.testing.expectEqual(@as(i32, 10), conformant_json.mid.?.leaf.?.id);
+
+    const text_with_unknown =
+        \\direct_leaf { id: 9 }
+        \\unknown {
+        \\  direct_leaf { id: 42 }
+        \\  entries: [<id: 1>, {id: 2}]
+        \\}
+        \\mid <leaf { id: 10, unknown_leaf: "ignored" }>
+    ;
+    const parse_options = app.App.TextParseOptions{ .format_context = &context, .ignore_unknown_fields = true };
+    var conformant_text = try app.App.parseTextConformantWithOptions(allocator, text_with_unknown, parse_options);
+    defer conformant_text.deinit(allocator);
+    try std.testing.expectEqual(@as(i32, 9), conformant_text.direct_leaf.?.id);
+    try std.testing.expectEqual(@as(i32, 10), conformant_text.mid.?.leaf.?.id);
+
+    const Leaf = leaf.Leaf;
+    var permissive = try Leaf.parseTextWithOptions(
+        allocator,
+        "id: 7\nunknown {\n  id: 42\n}\nname: \"kept\"\n",
+        .{ .format_context = &context, .ignore_unknown_fields = true },
+    );
+    defer permissive.deinit(allocator);
+    try std.testing.expectEqual(@as(i32, 7), permissive.id);
+    try std.testing.expectEqualStrings("kept", permissive.name);
+    try std.testing.expectError(error.UnexpectedEof, Leaf.parseTextWithOptions(allocator, "id: 7\nunknown { id: 42", .{ .ignore_unknown_fields = true }));
 }
 
 comptime {
