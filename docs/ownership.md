@@ -1,7 +1,7 @@
 # pbz ownership model
 
-pbz has no hidden global state and no garbage collector. Every API takes an
-`std.mem.Allocator`, and the caller decides how long decoded data lives. This
+pbz has no hidden global state and no garbage collector. Allocating decode APIs
+take an `std.mem.Allocator`, and the caller decides how long decoded data lives. This
 document explains the two decode modes, the ownership APIs, and the lifetime
 rules for generated and dynamic messages.
 
@@ -32,7 +32,7 @@ schema-mismatched fields are **rejected** instead of preserved. Use `decode` /
 | `adoptOwned(allocator)` | borrowed → owned | Converts a borrowed decode in place: allocates the message arena and copies all borrowed payloads into it |
 | `adoptOwnedInto(allocator, owned_allocator)` | borrowed → owned | Same, but shares one arena across nested messages so a nested graph does not pay one arena allocation per message |
 | `cloneOwned(allocator)` | borrowed/owned → owned | Deep clone into a new message whose payloads are owned; safe to hand to a long-lived allocator |
-| `mergeFrom(other)` | merge | Deep-copies the source into the destination (ownership of the destination is preserved) |
+| `mergeFrom(allocator, other)` | merge | Deep-copies the source into the destination using its allocator |
 | `deinit(allocator)` | teardown | Frees repeated buffers, map storage, unknown fields, and the message arena; `init()` values may be deinitialized safely |
 | `clear(allocator)` | reset | Releases owned storage and resets the message to its `init()` state |
 | `toDynamic` / `fromDynamic` | bridge | Converts between generated and dynamic representations; the dynamic value borrows descriptors from the provided `FileDescriptor`/`Registry` |
@@ -50,7 +50,11 @@ individually.
   `pbz.json.Value` tree and borrows string slices from it. The caller must keep
   both the backing text and the arena alive for as long as the message is used.
 - `jsonStringifyAlloc` returns an owned slice; `jsonStringify` writes into a
-  caller-provided `std.Io.Writer`.
+  caller-provided `std.Io.Writer`. Use `jsonStringifyWithAllocator` or
+  `jsonStringifyWithOptions` to control scratch allocations while writing.
+- A prepared format context owns its descriptor graph. Keep the context alive
+  while parsing or formatting with it. Generated parse results own or borrow
+  their payloads according to the entry point's usual rules.
 
 ## Dynamic message ownership
 

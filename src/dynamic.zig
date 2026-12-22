@@ -1298,7 +1298,7 @@ fn extensionFieldTargetsMessage(file: *const schema.FileDescriptor, registry: ?*
     const extendee = field.extendee orelse return true;
     if (registry) |reg| {
         const owner = reg.fileContainingExtension(field) orelse file;
-        if (reg.findMessageVisible(owner, extendee, extensionScope(owner, field))) |message| return message == current;
+        if (reg.findMessageVisible(owner, extendee, registry_mod.symbol_scope.extensionScope(owner, field))) |message| return message == current;
         return false;
     }
     if (file.findMessageDeep(extendee)) |message| {
@@ -1354,15 +1354,6 @@ fn extensionExtendsMessage(extendee: []const u8, message: *const schema.MessageD
     const trimmed = if (std.mem.startsWith(u8, extendee, ".")) extendee[1..] else extendee;
     const leaf = if (std.mem.lastIndexOfScalar(u8, trimmed, '.')) |idx| trimmed[idx + 1 ..] else trimmed;
     return std.mem.eql(u8, trimmed, message.name) or std.mem.eql(u8, leaf, message.name);
-}
-
-fn extensionScope(file: *const schema.FileDescriptor, field: *const schema.FieldDescriptor) ?[]const u8 {
-    if (field.full_name) |full_name| {
-        const normalized = if (std.mem.startsWith(u8, full_name, ".")) full_name[1..] else full_name;
-        if (std.mem.lastIndexOfScalar(u8, normalized, '.')) |idx| return normalized[0..idx];
-        if (std.mem.startsWith(u8, full_name, ".")) return null;
-    }
-    return if (file.package.len != 0) file.package else null;
 }
 
 fn encodeField(current: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor, value: Value, file: *const schema.FileDescriptor, registry: ?*const registry_mod.Registry, writer: *wire.Writer, deterministic: bool) EncodeError!void {
@@ -1633,7 +1624,7 @@ fn decodeMessagePayload(
     name: []const u8,
     reader: *wire.Reader,
 ) DecodeError!Value {
-    const descriptor = resolveMessageDescriptorWithRegistry(file, registry, current, name) orelse return error.TypeMismatch;
+    const descriptor = registry_mod.resolveMessageDescriptorWithRegistry(file, registry, current, name) orelse return error.TypeMismatch;
     const message = try allocator.create(DynamicMessage);
     message.* = DynamicMessage.init(allocator, descriptor);
     errdefer {
@@ -1741,7 +1732,7 @@ fn defaultValue(
         },
         .enumeration => .{ .enumeration = 0 },
         .message => |name| blk: {
-            const descriptor = resolveMessageDescriptorWithRegistry(file, registry, current, name) orelse return error.TypeMismatch;
+            const descriptor = registry_mod.resolveMessageDescriptorWithRegistry(file, registry, current, name) orelse return error.TypeMismatch;
             const message = try allocator.create(DynamicMessage);
             message.* = DynamicMessage.init(allocator, descriptor);
             break :blk .{ .message = message };
@@ -1762,7 +1753,7 @@ fn decodeGroupValue(
         .group => |group_name| group_name,
         else => return error.TypeMismatch,
     };
-    const descriptor = resolveMessageDescriptorWithRegistry(file, registry, current, name) orelse return error.TypeMismatch;
+    const descriptor = registry_mod.resolveMessageDescriptorWithRegistry(file, registry, current, name) orelse return error.TypeMismatch;
     const message = try allocator.create(DynamicMessage);
     message.* = DynamicMessage.init(allocator, descriptor);
     errdefer {
@@ -1788,7 +1779,7 @@ fn decodeDelimitedMessageValue(
         .message => |message_name| message_name,
         else => return error.TypeMismatch,
     };
-    const descriptor = resolveMessageDescriptorWithRegistry(file, registry, current, name) orelse return error.TypeMismatch;
+    const descriptor = registry_mod.resolveMessageDescriptorWithRegistry(file, registry, current, name) orelse return error.TypeMismatch;
     const message = try allocator.create(DynamicMessage);
     message.* = DynamicMessage.init(allocator, descriptor);
     errdefer {
@@ -1800,27 +1791,6 @@ fn decodeDelimitedMessageValue(
     try message.decodeStream(registry_mod.messageDefiningFile(file, registry, descriptor), registry, reader, field.number);
     try message.deduplicateDecodedMapFields();
     return .{ .message = message };
-}
-
-fn resolveMessageDescriptor(file: *const schema.FileDescriptor, current: *const schema.MessageDescriptor, name: []const u8) ?*const schema.MessageDescriptor {
-    const trimmed = if (std.mem.startsWith(u8, name, ".")) name[1..] else name;
-    const leaf = if (std.mem.lastIndexOfScalar(u8, trimmed, '.')) |idx| trimmed[idx + 1 ..] else trimmed;
-    if (std.mem.eql(u8, current.name, trimmed) or std.mem.eql(u8, current.name, leaf)) return current;
-    if (current.findMessageDeep(trimmed)) |message| return message;
-    return file.findMessageDeep(trimmed);
-}
-
-fn resolveMessageDescriptorWithRegistry(file: *const schema.FileDescriptor, registry: ?*const registry_mod.Registry, current: *const schema.MessageDescriptor, name: []const u8) ?*const schema.MessageDescriptor {
-    if (registry) |reg| {
-        if (std.mem.indexOfScalar(u8, name, '.') == null) {
-            if (resolveMessageDescriptor(file, current, name)) |message| return message;
-        }
-        var scope_buf: [512]u8 = undefined;
-        const scope = messageScope(file, current, &scope_buf) orelse if (file.package.len != 0) file.package else null;
-        if (reg.findMessageVisible(file, name, scope)) |message| return message;
-        if (reg.findMessage(name, scope)) |message| return message;
-    }
-    return resolveMessageDescriptor(file, current, name);
 }
 
 fn closedEnumDescriptor(file: *const schema.FileDescriptor, registry: ?*const registry_mod.Registry, current: *const schema.MessageDescriptor, kind: schema.FieldKind) ?*const schema.EnumDescriptor {
@@ -1839,34 +1809,10 @@ fn registryEnumDescriptor(file: *const schema.FileDescriptor, registry: ?*const 
             if (current.findEnumDeep(enum_name) orelse file.findEnumDeep(enum_name)) |enumeration| return enumeration;
         }
         var scope_buf: [512]u8 = undefined;
-        const scope = messageScope(file, current, &scope_buf) orelse if (file.package.len != 0) file.package else null;
-        if (reg.findEnumVisible(file, enum_name, scope)) |enumeration| return enumeration;
-        if (reg.findEnum(enum_name, scope)) |enumeration| return enumeration;
+        const scope = registry_mod.symbol_scope.lookupScope(file, current, &scope_buf);
+        if (reg.lookupEnum(file, enum_name, scope)) |enumeration| return enumeration;
     }
     return current.findEnumDeep(enum_name) orelse file.findEnumDeep(enum_name);
-}
-
-fn messageScope(file: *const schema.FileDescriptor, current: *const schema.MessageDescriptor, buf: *[512]u8) ?[]const u8 {
-    for (file.messages.items) |*message| {
-        if (message == current) return formatMessageScope(file.package, message.name, buf);
-        if (messageScopeInMessage(file.package, message.name, message, current, buf)) |path| return path;
-    }
-    return null;
-}
-
-fn messageScopeInMessage(package: []const u8, prefix: []const u8, message: *const schema.MessageDescriptor, target: *const schema.MessageDescriptor, buf: *[512]u8) ?[]const u8 {
-    for (message.messages.items) |*nested| {
-        var path_buf: [512]u8 = undefined;
-        const nested_path = std.fmt.bufPrint(&path_buf, "{s}.{s}", .{ prefix, nested.name }) catch return null;
-        if (nested == target) return formatMessageScope(package, nested_path, buf);
-        if (messageScopeInMessage(package, nested_path, nested, target, buf)) |path| return path;
-    }
-    return null;
-}
-
-fn formatMessageScope(package: []const u8, path: []const u8, buf: *[512]u8) ?[]const u8 {
-    if (package.len == 0) return std.fmt.bufPrint(buf, "{s}", .{path}) catch null;
-    return std.fmt.bufPrint(buf, "{s}.{s}", .{ package, path }) catch null;
 }
 
 fn enumHasNumber(enumeration: *const schema.EnumDescriptor, number: i32) bool {

@@ -125,42 +125,9 @@ pub fn extensionScopeMessageInMessage(message: *const schema.MessageDescriptor, 
     return null;
 }
 
-pub fn fieldLookupScope(file: *const schema.FileDescriptor, current: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor, buf: *[512]u8) ?[]const u8 {
-    if (field.extendee != null) return extensionScope(file, field);
-    return messageScope(file, current, buf) orelse if (file.package.len != 0) file.package else null;
-}
-
-pub fn extensionScope(file: *const schema.FileDescriptor, field: *const schema.FieldDescriptor) ?[]const u8 {
-    if (field.full_name) |full_name| {
-        const normalized = if (std.mem.startsWith(u8, full_name, ".")) full_name[1..] else full_name;
-        if (std.mem.lastIndexOfScalar(u8, normalized, '.')) |idx| return normalized[0..idx];
-        if (std.mem.startsWith(u8, full_name, ".")) return null;
-    }
-    return if (file.package.len != 0) file.package else null;
-}
-
-pub fn messageScope(file: *const schema.FileDescriptor, current: *const schema.MessageDescriptor, buf: *[512]u8) ?[]const u8 {
-    for (file.messages.items) |*msg_desc| {
-        if (msg_desc == current) return formatMessageScope(file.package, msg_desc.name, buf);
-        if (messageScopeInMessage(file.package, msg_desc.name, msg_desc, current, buf)) |path| return path;
-    }
-    return null;
-}
-
-pub fn messageScopeInMessage(package: []const u8, prefix: []const u8, scope_message: *const schema.MessageDescriptor, target: *const schema.MessageDescriptor, buf: *[512]u8) ?[]const u8 {
-    for (scope_message.messages.items) |*nested| {
-        var path_buf: [512]u8 = undefined;
-        const nested_path = std.fmt.bufPrint(&path_buf, "{s}.{s}", .{ prefix, nested.name }) catch return null;
-        if (nested == target) return formatMessageScope(package, nested_path, buf);
-        if (messageScopeInMessage(package, nested_path, nested, target, buf)) |path| return path;
-    }
-    return null;
-}
-
-pub fn formatMessageScope(package: []const u8, path: []const u8, buf: *[512]u8) ?[]const u8 {
-    if (package.len == 0) return std.fmt.bufPrint(buf, "{s}", .{path}) catch null;
-    return std.fmt.bufPrint(buf, "{s}.{s}", .{ package, path }) catch null;
-}
+pub const fieldLookupScope = registry_mod.symbol_scope.fieldLookupScope;
+pub const extensionScope = registry_mod.symbol_scope.extensionScope;
+pub const messageScope = registry_mod.symbol_scope.messageScope;
 
 pub fn messageFullNameInFileAlloc(allocator: std.mem.Allocator, file: *const schema.FileDescriptor, target: *const schema.MessageDescriptor) std.mem.Allocator.Error!?[]u8 {
     for (file.messages.items) |*message_desc| {

@@ -31,11 +31,9 @@ test "import helpers count and index by kind" {
 
 test "message scope and full name include the package path" {
     const allocator = std.testing.allocator;
-    var file = try parser.Parser.parse(allocator,
-        \\syntax = "proto3";
-        \\package demo;
-        \\message Outer { message Inner { int32 id = 1; } Inner inner = 1; }
-    );
+    const source = "syntax = \"proto3\"; package demo; message Outer { message " ++
+        "A" ** 512 ++ " {} message Inner { int32 id = 1; } Inner inner = 1; }";
+    var file = try parser.Parser.parse(allocator, source);
     defer file.deinit();
 
     const outer = file.findMessage("Outer").?;

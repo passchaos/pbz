@@ -322,6 +322,11 @@ The returned `ProtobufCodegen` exposes:
 - `generatedFile(b, proto_path)`
 - `addModule(...)`
 
+The helper builds the plugin for the host and tracks transitive schema changes
+in Zig's build cache. The generator and module lookup methods use the same
+options for output names and runtime imports. See [Code generation](docs/codegen.md)
+for option precedence and source-relative paths.
+
 This repository verifies the helper with:
 
 ```sh
@@ -341,13 +346,15 @@ defer file_descriptor.deinit();
 const person_descriptor = person_pb.demo.Person.descriptor(&file_descriptor).?;
 var dynamic = try person.toDynamic(allocator, &file_descriptor);
 defer dynamic.deinit();
-const roundtrip = try person_pb.demo.Person.fromDynamic(allocator, &file_descriptor, &dynamic);
+var roundtrip = try person_pb.demo.Person.fromDynamic(allocator, &file_descriptor, &dynamic);
+defer roundtrip.deinit(allocator);
 ```
 
 Generated messages, enums, services, and methods also expose `descriptor(...)`
-lookup helpers. `parseTextConformant` / `jsonParseConformant` delegate to the
-dynamic parsers for the full TextFormat/JSON surface when the fast generated
-parser does not cover a construct. `adoptOwned` converts a borrowed decode into
+lookup helpers. `parseTextConformant` and `jsonParseConformant` use dynamic
+parsers with the embedded descriptors and their transitive imports. Reuse that
+graph across operations with [a prepared format context](docs/codegen.md#reusing-descriptors-for-formats).
+`adoptOwned` converts a borrowed decode into
 owned storage in place; owned payloads, including nested message payloads, are
 backed by the message's arena, so keep the top-level message alive while using
 its nested messages. `decodeOwned` / `decodeOwnedReuse` perform that conversion

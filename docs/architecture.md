@@ -20,9 +20,10 @@ Dependencies point downward; no module imports a higher layer.
 | Schema model | `src/schema.zig` | `FileDescriptor`, `MessageDescriptor`, `FieldDescriptor`, enums, oneofs, services, options, features |
 | Source parser | `src/parser.zig` | `.proto` lexer/parser for proto2, proto3, and editions, including option and feature syntax |
 | Descriptor codec | `src/descriptor.zig` | `descriptor.proto` encode/decode, `FileDescriptorSet`, `FeatureSetDefaults`, `GeneratedCodeInfo` |
-| Registry / loader | `src/registry.zig`, `src/loader.zig` | symbol tables, import resolution, filesystem and in-memory source trees, strict option validation |
+| Registry / loader | `src/registry.zig`, `src/registry/scope.zig`, `src/loader.zig` | shared symbol scope lookup, import resolution, filesystem and in-memory source trees, strict option validation |
 | Dynamic runtime | `src/dynamic.zig` | descriptor-driven message storage, encode/decode, unknown fields, merge/reuse |
 | Format frontends | `src/json.zig`, `src/json_value.zig`, `src/text.zig`, `src/wkt.zig` | JSON/TextFormat parse/stringify, lean JSON value tree for generated parsers, canonical well-known-type forms |
+| Generated format metadata | `src/format.zig` | reusable Registry over generated descriptors and their imports |
 | Reflection | `src/reflect.zig` | typed facade over registry descriptors and dynamic messages |
 | Code generation | `src/codegen.zig`, `src/codegen/*.zig`, `src/plugin.zig` | `protoc` plugin protocol, Zig emission (declarations, binary, JSON, TextFormat), generated descriptors and dynamic bridges |
 | Entry points | `src/pbz_cli.zig`, `src/protoc_gen_pbz.zig`, `src/pbz_fuzz.zig`, `src/pbz_conformance*.zig` | CLI, plugin executable, fuzzer, conformance subprocesses |
@@ -36,8 +37,8 @@ Dependencies point downward; no module imports a higher layer.
 - **Source to generated code**: `protoc` invokes `protoc-gen-pbz` with a
   `CodeGeneratorRequest` (`src/plugin.zig`); `src/codegen.zig` emits one
   `<name>.pb.zig` per file, embedding the serialized `FileDescriptorProto`.
-  `build.zig`'s `generateProtobuf` helper wires the same plugin into a Zig
-  build graph.
+  `generateProtobuf` calls the host build of the same plugin and feeds
+  `protoc`'s transitive dependencies into Zig's build cache.
 - **Binary runtime**: generated structs encode/decode directly against
   `pbz.wire`; dynamic messages walk descriptors and reuse the same wire
   primitives.
@@ -46,9 +47,13 @@ Dependencies point downward; no module imports a higher layer.
   (`src/json_value.zig`) and emits field code specialized per message. Complex
   constructs fall back to the registry-aware dynamic parser
   (`jsonParseConformant` / `parseTextConformant`).
-- **Descriptors at runtime**: generated modules decode their embedded
-  descriptor, build a `Registry`, and bridge generated ↔ dynamic messages for
-  reflection, `Any`, and conformant JSON/TextFormat.
+- **Descriptors at runtime**: a generated format context holds the decoded
+  descriptor graph and Registry for conformant parsing and `Any` JSON. The
+  format bridge encodes with that Registry before decoding an owned generated
+  message.
+- **Enum validation**: the source parser and descriptor decoder share
+  `src/schema/enum_validation.zig`, which indexes declared names and numbers
+  and computes each enum value's canonical spelling once.
 
 ## Design principles
 
@@ -101,7 +106,7 @@ tests need are grouped under a `test_helpers` namespace in the module.
 
 | Command | Scope |
 |---|---|
-| `zig build check` | unit tests, examples, generated drift, fmt check, conformance smoke, CLI smoke, fuzz smoke |
+| `zig build check` | unit tests, examples, downstream codegen, generated drift, fmt check, conformance smoke, CLI smoke, fuzz smoke |
 | `zig build test` | unit tests + examples + summarizer self-test |
 | `zig build fmt-check` | `zig fmt --check` over hand-written sources |
 | `zig build check-generated-examples` | regenerate checked-in examples, fail on drift |

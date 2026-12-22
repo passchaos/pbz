@@ -2333,8 +2333,7 @@ pub const Reflection = struct {
         const owner_file = try self.fileForFieldContext(message_descriptor, field);
         var scope_buf: [512]u8 = undefined;
         const scope = fieldLookupScope(owner_file, message_descriptor, field, &scope_buf);
-        if (self.registry.findEnumVisible(owner_file, enum_name, scope)) |enum_desc| return enum_desc;
-        if (self.registry.findEnum(enum_name, scope)) |enum_desc| return enum_desc;
+        if (self.registry.lookupEnum(owner_file, enum_name, scope)) |enum_desc| return enum_desc;
         return if (declared_enum) error.UnknownEnum else error.TypeMismatch;
     }
 
@@ -3860,9 +3859,7 @@ pub const Reflection = struct {
         const owner_file = try self.fileForFieldContext(parent_descriptor, field);
         var scope_buf: [512]u8 = undefined;
         const scope = fieldLookupScope(owner_file, parent_descriptor, field, &scope_buf);
-        if (self.registry.findMessageVisible(owner_file, type_name, scope)) |msg_desc| return msg_desc;
-        if (self.registry.findMessage(type_name, scope)) |msg_desc| return msg_desc;
-        return error.TypeMismatch;
+        return self.registry.lookupMessage(owner_file, type_name, scope) orelse error.TypeMismatch;
     }
 
     fn fileForFieldContext(self: Reflection, message_descriptor: *const schema.MessageDescriptor, field: *const schema.FieldDescriptor) Error!*const schema.FileDescriptor {
@@ -3888,8 +3885,6 @@ const extensionScopeMessageInMessage = helpers.extensionScopeMessageInMessage;
 const fieldLookupScope = helpers.fieldLookupScope;
 const extensionScope = helpers.extensionScope;
 const messageScope = helpers.messageScope;
-const messageScopeInMessage = helpers.messageScopeInMessage;
-const formatMessageScope = helpers.formatMessageScope;
 const messageFullNameInFileAlloc = helpers.messageFullNameInFileAlloc;
 const messageFullNameInMessageAlloc = helpers.messageFullNameInMessageAlloc;
 const enumFullNameInFileAlloc = helpers.enumFullNameInFileAlloc;

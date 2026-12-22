@@ -4,6 +4,8 @@ const schema = @import("schema.zig");
 
 const wire = @import("wire.zig");
 
+pub const symbol_scope = @import("registry/scope.zig");
+
 pub const TypeKind = enum { message, enumeration };
 
 pub const Error = std.mem.Allocator.Error || error{ DuplicateSymbol, DuplicateJsonName, InvalidExtensionDeclaration, InvalidFieldType, UnknownOption };
@@ -853,7 +855,7 @@ pub const Registry = struct {
         if (sub_path.len == 0) return;
         const owner = self.fileContainingExtension(extension_field) orelse return error.UnknownOption;
         var message = switch (extension_field.kind) {
-            .message, .group => |type_name| self.findMessageVisible(owner, type_name, extensionScope(owner, extension_field)) orelse return error.UnknownOption,
+            .message, .group => |type_name| self.findMessageVisible(owner, type_name, symbol_scope.extensionScope(owner, extension_field)) orelse return error.UnknownOption,
             else => return error.UnknownOption,
         };
         var index: usize = 0;
@@ -869,7 +871,7 @@ pub const Registry = struct {
                 if (!optionPathHasMore(sub_path, index)) return;
                 const nested_owner = self.fileContainingExtension(nested) orelse owner;
                 message = switch (nested.kind) {
-                    .message, .group => |type_name| self.findMessageVisible(nested_owner, type_name, extensionScope(nested_owner, nested)) orelse return error.UnknownOption,
+                    .message, .group => |type_name| self.findMessageVisible(nested_owner, type_name, symbol_scope.extensionScope(nested_owner, nested)) orelse return error.UnknownOption,
                     else => return error.UnknownOption,
                 };
             } else {
@@ -1030,6 +1032,14 @@ pub const Registry = struct {
         return null;
     }
 
+    pub fn lookupMessage(self: *const Registry, file: *const schema.FileDescriptor, name: []const u8, scope: ?[]const u8) ?*const schema.MessageDescriptor {
+        return self.findMessageVisible(file, name, scope) orelse self.findMessage(name, scope);
+    }
+
+    pub fn lookupEnum(self: *const Registry, file: *const schema.FileDescriptor, name: []const u8, scope: ?[]const u8) ?*const schema.EnumDescriptor {
+        return self.findEnumVisible(file, name, scope) orelse self.findEnum(name, scope);
+    }
+
     pub fn findType(self: *const Registry, name: []const u8, scope: ?[]const u8) ?TypeRef {
         if (std.mem.startsWith(u8, name, ".")) return self.findAbsolute(name[1..]);
         if (scope) |scope_name| {
@@ -1152,6 +1162,26 @@ fn enumIsTopLevel(file: *const schema.FileDescriptor, target: *const schema.Enum
         if (enumeration == target) return true;
     }
     return false;
+}
+
+pub fn resolveMessageDescriptor(file: *const schema.FileDescriptor, current: *const schema.MessageDescriptor, name: []const u8) ?*const schema.MessageDescriptor {
+    const trimmed = if (std.mem.startsWith(u8, name, ".")) name[1..] else name;
+    const leaf = if (std.mem.lastIndexOfScalar(u8, trimmed, '.')) |idx| trimmed[idx + 1 ..] else trimmed;
+    if (std.mem.eql(u8, current.name, trimmed) or std.mem.eql(u8, current.name, leaf)) return current;
+    if (current.findMessageDeep(trimmed)) |message| return message;
+    return file.findMessageDeep(trimmed);
+}
+
+pub fn resolveMessageDescriptorWithRegistry(file: *const schema.FileDescriptor, registry: ?*const Registry, current: *const schema.MessageDescriptor, name: []const u8) ?*const schema.MessageDescriptor {
+    if (registry) |reg| {
+        if (std.mem.indexOfScalar(u8, name, '.') == null) {
+            if (resolveMessageDescriptor(file, current, name)) |message| return message;
+        }
+        var scope_buf: [512]u8 = undefined;
+        const scope = symbol_scope.lookupScope(file, current, &scope_buf);
+        if (reg.lookupMessage(file, name, scope)) |message| return message;
+    }
+    return resolveMessageDescriptor(file, current, name);
 }
 
 pub fn sameFile(a: *const schema.FileDescriptor, b: *const schema.FileDescriptor) bool {
@@ -1428,7 +1458,7 @@ fn extensionsTargetSameMessage(registry: *const Registry, a_file: *const schema.
 
 fn resolveExtensionExtendee(registry: *const Registry, file: *const schema.FileDescriptor, field: *const schema.FieldDescriptor) ?*const schema.MessageDescriptor {
     const extendee = field.extendee orelse return null;
-    return registry.findMessageVisible(file, extendee, extensionScope(file, field));
+    return registry.findMessageVisible(file, extendee, symbol_scope.extensionScope(file, field));
 }
 
 fn normalizeName(name: []const u8) []const u8 {
@@ -1603,15 +1633,6 @@ fn optionPathHasMore(path: []const u8, index: usize) bool {
         if (path[i] != '.') return true;
     }
     return false;
-}
-
-fn extensionScope(file: *const schema.FileDescriptor, field: *const schema.FieldDescriptor) ?[]const u8 {
-    if (field.full_name) |full_name| {
-        const normalized = normalizeName(full_name);
-        if (std.mem.lastIndexOfScalar(u8, normalized, '.')) |idx| return normalized[0..idx];
-        if (std.mem.startsWith(u8, full_name, ".")) return null;
-    }
-    return if (file.package.len != 0) file.package else null;
 }
 
 fn namesMatch(a: []const u8, b: []const u8) bool {

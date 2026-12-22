@@ -44,10 +44,9 @@ Parameters are comma-separated `key=value` pairs. Unknown keys are rejected.
 
 Boolean parameters accept `true`/`false`; a bare key means `true`.
 
-`descriptor=false` removes the embedded descriptor, descriptor/dynamic bridge
-helpers, and the conformant fallbacks. JSON/TextFormat then only use the fast
-generated paths, which cover the common cases but not every construct (for
-example `Any` JSON needs the dynamic fallback).
+`descriptor=false` emits the binary methods and the selected fast JSON and
+TextFormat methods. Expanded `Any` JSON and conformant fallback methods
+require embedded descriptors.
 
 ### Lean generated code
 
@@ -85,7 +84,7 @@ Every message gets the families below. `X` is the message type.
   pre-sizes repeated buffers; rejects unknown fields
 - `decodeOwned(...)` / `decodeOwnedInitialized(...)` — arena-backed owning
   decode
-- `mergeFrom(other)` — deep-copy merge
+- `mergeFrom(allocator, other)` — deep-copy merge
 
 ### JSON
 
@@ -94,8 +93,8 @@ Every message gets the families below. `X` is the message type.
 - `jsonParseValue(allocator, arena, value)` /
   `jsonParseValueWithOptions(...)` — parse from an existing
   `pbz.json.Value` without reserializing
-- `jsonParseConformant(...)` — registry-aware fallback for constructs the fast
-  parser does not cover
+- `jsonParseConformant(...)` / `jsonParseConformantWithOptions(...)` — parse
+  with the dynamic parser and the generated file's transitive descriptor graph
 - `jsonStringify(writer)` / `jsonStringifyAlloc(allocator)` /
   `jsonStringifyWithOptions(...)` / `jsonStringifyAllocWithOptions(...)`
 
@@ -106,11 +105,37 @@ JSON forms.
 ### TextFormat
 
 - `parseText(allocator, text)` / `parseTextWithOptions(...)`
-- `parseTextInitialized(...)` / `parseTextConformant(...)`
+- `parseTextInitialized(...)` / `parseTextConformant(...)` /
+  `parseTextConformantWithOptions(...)`
 - `formatText(...)` / `formatTextAlloc(...)` / `formatTextWithOptions(...)`
 
-The fast parser is line-oriented; complex syntax falls back to the conformant
-dynamic parser. The formatter honors `print_unknown_fields`.
+The fast parser handles line-oriented input. With descriptors enabled, complex
+syntax and `ignore_unknown_fields` use the dynamic parser. The option skips
+complete named fields, including nested messages and lists. The formatter
+honors `print_unknown_fields`.
+
+### Reusing descriptors for formats
+
+`initFormatContext` prepares the generated module's descriptors and its
+transitive imports. Pass the context in `.format_context` to reuse it across
+conformant JSON, TextFormat and generated `Any` JSON calls.
+
+```zig
+var context = try person_pb.initFormatContext(allocator);
+defer context.deinit();
+
+const Person = person_pb.demo.Person;
+var person = try Person.parseTextWithOptions(allocator, input, .{
+    .format_context = &context,
+    .ignore_unknown_fields = true,
+});
+defer person.deinit(allocator);
+```
+
+Prepare the context from the root generated module to use it for that module
+and its generated imports. After initialization, concurrent readers can share
+the context while its owner keeps it alive. Generated `Any` JSON also reuses
+one lazily initialized context within a single call.
 
 ### Zero-copy views and iterators
 
@@ -165,9 +190,15 @@ const generated = pbz_build.generateProtobuf(b, .{
 const person_pb = generated.addModule(b, "person_pb", "proto/person.proto", target, optimize, pbz_mod);
 ```
 
-The helper shells out to `protoc` with the built `protoc-gen-pbz` executable,
-so standalone and build-graph generation share one implementation. See
-`examples/build_codegen.zig` and `zig build build-codegen-smoke`.
+The helper runs the host build of `protoc-gen-pbz` even when the output
+consumer targets another platform. Zig tracks the transitive input paths
+reported by `protoc` so imported schema edits invalidate generated outputs.
+
+`output_suffix`, `strip_proto_ext`, and `pbz_import` provide typed defaults.
+Explicit entries in `parameter` override those defaults for both generation
+and `generatedFile()` or `addModule()`. Pass the source-relative name that
+`protoc` sees to either lookup method. `zig build build-codegen-smoke` exercises
+the helper from this repository and from a downstream package.
 
 ## Choosing fast paths
 

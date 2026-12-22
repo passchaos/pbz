@@ -1,6 +1,7 @@
 const std = @import("std");
 
 const schema = @import("schema.zig");
+const enum_validation = @import("schema/enum_validation.zig");
 
 const wire = @import("wire.zig");
 
@@ -2484,30 +2485,11 @@ fn validateEnum(allocator: std.mem.Allocator, enumeration: *const schema.EnumDes
     try validateEnumReserved(enumeration);
     const alias_state = enumAliasState(enumeration);
     if (alias_state.has_allow_alias and !alias_state.allow_alias) return error.InvalidEnum;
-    var has_duplicate_numbers = false;
-    for (enumeration.values.items, 0..) |value, i| {
-        for (enumeration.values.items[i + 1 ..]) |other| {
-            if (std.mem.eql(u8, value.name, other.name)) return error.DuplicateEnumValue;
-            if (value.number == other.number) {
-                has_duplicate_numbers = true;
-                if (!alias_state.allow_alias) return error.DuplicateEnumValue;
-            }
-        }
-    }
-    if (alias_state.allow_alias and !has_duplicate_numbers) return error.InvalidEnum;
-    try validateEnumValueCanonicalNames(allocator, enumeration);
-}
-
-fn validateEnumValueCanonicalNames(allocator: std.mem.Allocator, enumeration: *const schema.EnumDescriptor) (ParseError || std.mem.Allocator.Error)!void {
-    for (enumeration.values.items, 0..) |value, i| {
-        const key = try schema.enumValueCanonicalKey(allocator, enumeration.name, value.name);
-        defer allocator.free(key);
-        for (enumeration.values.items[i + 1 ..]) |other| {
-            const other_key = try schema.enumValueCanonicalKey(allocator, enumeration.name, other.name);
-            defer allocator.free(other_key);
-            if (std.mem.eql(u8, key, other_key) and !std.mem.eql(u8, value.name, other.name) and value.number != other.number) return error.DuplicateEnumValue;
-        }
-    }
+    enum_validation.validateValues(allocator, enumeration, alias_state.allow_alias) catch |err| switch (err) {
+        error.UnusedEnumAlias => return error.InvalidEnum,
+        error.DuplicateEnumValue => return error.DuplicateEnumValue,
+        error.OutOfMemory => return error.OutOfMemory,
+    };
 }
 
 fn validateEnumReserved(enumeration: *const schema.EnumDescriptor) ParseError!void {

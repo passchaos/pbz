@@ -2109,23 +2109,33 @@ pub fn writeDefaultJsonName(field_name: []const u8, writer: *std.Io.Writer) std.
 }
 
 pub fn enumValueCanonicalKey(allocator: std.mem.Allocator, enum_name: []const u8, value_name: []const u8) std.mem.Allocator.Error![]u8 {
-    const stripped = enumValueWithoutPrefix(allocator, enum_name, value_name);
-    var out: std.ArrayList(u8) = .empty;
-    errdefer out.deinit(allocator);
+    const stripped = enumValueWithoutPrefix(enum_name, value_name);
+    const out = try allocator.alloc(u8, stripped.len - std.mem.count(u8, stripped, "_"));
+    return writeEnumValueCanonicalKey(stripped, out);
+}
+
+/// Write the canonical enum value spelling into a buffer at least as long as
+/// value_name, returning the written prefix.
+pub fn enumValueCanonicalKeyInto(enum_name: []const u8, value_name: []const u8, buffer: []u8) []u8 {
+    return writeEnumValueCanonicalKey(enumValueWithoutPrefix(enum_name, value_name), buffer);
+}
+
+fn writeEnumValueCanonicalKey(stripped: []const u8, out: []u8) []u8 {
+    var written: usize = 0;
     var next_upper = true;
     for (stripped) |c| {
         if (c == '_') {
             next_upper = true;
             continue;
         }
-        try out.append(allocator, if (next_upper) std.ascii.toUpper(c) else std.ascii.toLower(c));
+        out[written] = if (next_upper) std.ascii.toUpper(c) else std.ascii.toLower(c);
+        written += 1;
         next_upper = false;
     }
-    return try out.toOwnedSlice(allocator);
+    return out[0..written];
 }
 
-fn enumValueWithoutPrefix(allocator: std.mem.Allocator, enum_name: []const u8, value_name: []const u8) []const u8 {
-    _ = allocator;
+fn enumValueWithoutPrefix(enum_name: []const u8, value_name: []const u8) []const u8 {
     var prefix_buf: [256]u8 = undefined;
     var prefix_len: usize = 0;
     for (enum_name) |c| {

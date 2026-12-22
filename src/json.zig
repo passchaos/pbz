@@ -343,7 +343,7 @@ fn parseValue(
         .enumeration => |name| try parseEnumWithRegistry(file, registry, current, name, json_value),
         .message => |name| blk: {
             if (registryEnumDescriptor(file, registry, current, name)) |_| break :blk try parseEnumWithRegistry(file, registry, current, name, json_value);
-            const descriptor = resolveMessageDescriptorWithRegistry(file, registry, current, name) orelse return error.TypeMismatch;
+            const descriptor = registry_mod.resolveMessageDescriptorWithRegistry(file, registry, current, name) orelse return error.TypeMismatch;
             const descriptor_file = registry_mod.messageDefiningFile(file, registry, descriptor);
             if (try parseKnownMessage(allocator, descriptor_file, registry, descriptor, name, json_value, options)) |known| break :blk .{ .message = known };
             const nested = try allocator.create(dynamic.DynamicMessage);
@@ -356,7 +356,7 @@ fn parseValue(
             break :blk .{ .message = nested };
         },
         .group => |name| blk: {
-            const descriptor = resolveMessageDescriptorWithRegistry(file, registry, current, name) orelse return error.TypeMismatch;
+            const descriptor = registry_mod.resolveMessageDescriptorWithRegistry(file, registry, current, name) orelse return error.TypeMismatch;
             const descriptor_file = registry_mod.messageDefiningFile(file, registry, descriptor);
             const nested = try allocator.create(dynamic.DynamicMessage);
             nested.* = dynamic.DynamicMessage.init(allocator, descriptor);
@@ -567,27 +567,6 @@ const base64_decode_table = blk: {
     break :blk table;
 };
 
-fn resolveMessageDescriptor(file: *const schema.FileDescriptor, current: *const schema.MessageDescriptor, name: []const u8) ?*const schema.MessageDescriptor {
-    const trimmed = if (std.mem.startsWith(u8, name, ".")) name[1..] else name;
-    const leaf = if (std.mem.lastIndexOfScalar(u8, trimmed, '.')) |idx| trimmed[idx + 1 ..] else trimmed;
-    if (std.mem.eql(u8, current.name, trimmed) or std.mem.eql(u8, current.name, leaf)) return current;
-    if (current.findMessageDeep(trimmed)) |message| return message;
-    return file.findMessageDeep(trimmed);
-}
-
-fn resolveMessageDescriptorWithRegistry(file: *const schema.FileDescriptor, registry: ?*const registry_mod.Registry, current: *const schema.MessageDescriptor, name: []const u8) ?*const schema.MessageDescriptor {
-    if (registry) |reg| {
-        if (std.mem.indexOfScalar(u8, name, '.') == null) {
-            if (resolveMessageDescriptor(file, current, name)) |message| return message;
-        }
-        var scope_buf: [512]u8 = undefined;
-        const scope = messageScope(file, current, &scope_buf) orelse if (file.package.len != 0) file.package else null;
-        if (reg.findMessageVisible(file, name, scope)) |message| return message;
-        if (reg.findMessage(name, scope)) |message| return message;
-    }
-    return resolveMessageDescriptor(file, current, name);
-}
-
 fn registryEnumDescriptor(file: *const schema.FileDescriptor, registry: ?*const registry_mod.Registry, current: *const schema.MessageDescriptor, name: []const u8) ?*const schema.EnumDescriptor {
     if (typeNameEqualsInFile(file, name, "google.protobuf.NullValue")) {
         if (file.findEnumDeep("NullValue")) |enumeration| return enumeration;
@@ -597,35 +576,11 @@ fn registryEnumDescriptor(file: *const schema.FileDescriptor, registry: ?*const 
             if (current.findEnumDeep(name) orelse file.findEnumDeep(name)) |enumeration| return enumeration;
         }
         var scope_buf: [512]u8 = undefined;
-        const scope = messageScope(file, current, &scope_buf) orelse if (file.package.len != 0) file.package else null;
-        if (reg.findEnumVisible(file, name, scope)) |enumeration| return enumeration;
-        if (reg.findEnum(name, scope)) |enumeration| return enumeration;
+        const scope = registry_mod.symbol_scope.lookupScope(file, current, &scope_buf);
+        if (reg.lookupEnum(file, name, scope)) |enumeration| return enumeration;
     }
     const trimmed = if (std.mem.startsWith(u8, name, ".")) name[1..] else name;
     return current.findEnumDeep(trimmed) orelse file.findEnumDeep(trimmed);
-}
-
-fn messageScope(file: *const schema.FileDescriptor, current: *const schema.MessageDescriptor, buf: *[512]u8) ?[]const u8 {
-    for (file.messages.items) |*message| {
-        if (message == current) return formatMessageScope(file.package, message.name, buf);
-        if (messageScopeInMessage(file.package, message.name, message, current, buf)) |path| return path;
-    }
-    return null;
-}
-
-fn messageScopeInMessage(package: []const u8, prefix: []const u8, message: *const schema.MessageDescriptor, target: *const schema.MessageDescriptor, buf: *[512]u8) ?[]const u8 {
-    for (message.messages.items) |*nested| {
-        var path_buf: [512]u8 = undefined;
-        const nested_path = std.fmt.bufPrint(&path_buf, "{s}.{s}", .{ prefix, nested.name }) catch return null;
-        if (nested == target) return formatMessageScope(package, nested_path, buf);
-        if (messageScopeInMessage(package, nested_path, nested, target, buf)) |path| return path;
-    }
-    return null;
-}
-
-fn formatMessageScope(package: []const u8, path: []const u8, buf: *[512]u8) ?[]const u8 {
-    if (package.len == 0) return std.fmt.bufPrint(buf, "{s}", .{path}) catch null;
-    return std.fmt.bufPrint(buf, "{s}.{s}", .{ package, path }) catch null;
 }
 
 fn enumIsClosed(file: *const schema.FileDescriptor, registry: ?*const registry_mod.Registry, enumeration: *const schema.EnumDescriptor) bool {
@@ -937,7 +892,7 @@ fn parseStructMessage(allocator: std.mem.Allocator, file: *const schema.FileDesc
         else => return error.TypeMismatch,
     };
     const value_desc = switch (map_type.value.*) {
-        .message => |name| resolveMessageDescriptor(file, descriptor, name) orelse return error.TypeMismatch,
+        .message => |name| registry_mod.resolveMessageDescriptor(file, descriptor, name) orelse return error.TypeMismatch,
         else => return error.TypeMismatch,
     };
     var it = object.iterator();
@@ -976,7 +931,7 @@ fn parseListValueMessage(allocator: std.mem.Allocator, file: *const schema.FileD
     }
     const field = descriptor.findField("values") orelse return error.TypeMismatch;
     const value_desc = switch (field.kind) {
-        .message => |name| resolveMessageDescriptor(file, descriptor, name) orelse return error.TypeMismatch,
+        .message => |name| registry_mod.resolveMessageDescriptor(file, descriptor, name) orelse return error.TypeMismatch,
         else => return error.TypeMismatch,
     };
     for (array.items) |item| {
@@ -999,11 +954,11 @@ fn parseValueMessage(allocator: std.mem.Allocator, file: *const schema.FileDescr
         .float, .number_string => try message.add(descriptor.findField("number_value") orelse return error.TypeMismatch, .{ .double = try numberAsFloat(f64, json_value) }),
         .string => |value| try addOwnedValue(allocator, message, descriptor.findField("string_value") orelse return error.TypeMismatch, .{ .string = try allocator.dupe(u8, value) }),
         .object => {
-            const struct_desc = resolveMessageDescriptor(file, descriptor, "Struct") orelse return error.TypeMismatch;
+            const struct_desc = registry_mod.resolveMessageDescriptor(file, descriptor, "Struct") orelse return error.TypeMismatch;
             try addOwnedValue(allocator, message, descriptor.findField("struct_value") orelse return error.TypeMismatch, .{ .message = try parseStructMessage(allocator, file, struct_desc, json_value) });
         },
         .array => {
-            const list_desc = resolveMessageDescriptor(file, descriptor, "ListValue") orelse return error.TypeMismatch;
+            const list_desc = registry_mod.resolveMessageDescriptor(file, descriptor, "ListValue") orelse return error.TypeMismatch;
             try addOwnedValue(allocator, message, descriptor.findField("list_value") orelse return error.TypeMismatch, .{ .message = try parseListValueMessage(allocator, file, list_desc, json_value) });
         },
     }
@@ -1327,7 +1282,7 @@ fn anyUsesValueEnvelope(name: []const u8) bool {
 
 fn resolveAnyTypeWithRegistry(file: *const schema.FileDescriptor, registry: ?*const registry_mod.Registry, current: *const schema.MessageDescriptor, type_url: []const u8) ?*const schema.MessageDescriptor {
     const name = if (std.mem.lastIndexOfScalar(u8, type_url, '/')) |idx| type_url[idx + 1 ..] else type_url;
-    return resolveMessageDescriptorWithRegistry(file, registry, current, name);
+    return registry_mod.resolveMessageDescriptorWithRegistry(file, registry, current, name);
 }
 
 fn emptyKnownMessage(allocator: std.mem.Allocator, descriptor: *const schema.MessageDescriptor) !*dynamic.DynamicMessage {

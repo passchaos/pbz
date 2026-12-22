@@ -3,6 +3,7 @@ const std = @import("std");
 const wire = @import("wire.zig");
 
 const schema = @import("schema.zig");
+const enum_validation = @import("schema/enum_validation.zig");
 
 const registry_mod = @import("registry.zig");
 
@@ -2899,17 +2900,9 @@ fn validateEnumDescriptor(allocator: std.mem.Allocator, enumeration: *const sche
     if (!isIdentifier(enumeration.name) or enumeration.values.items.len == 0) return error.InvalidFieldType;
     const alias_state = enumAliasState(enumeration);
     if (alias_state.has_allow_alias and !alias_state.allow_alias) return error.InvalidFieldType;
-    var has_duplicate_numbers = false;
     const enum_range_max = std.math.maxInt(i64);
-    for (enumeration.values.items, 0..) |value, i| {
+    for (enumeration.values.items) |value| {
         if (!isIdentifier(value.name)) return error.InvalidFieldType;
-        for (enumeration.values.items[i + 1 ..]) |other| {
-            if (std.mem.eql(u8, value.name, other.name)) return error.InvalidFieldType;
-            if (value.number == other.number) {
-                has_duplicate_numbers = true;
-                if (!alias_state.allow_alias) return error.InvalidFieldType;
-            }
-        }
         for (enumeration.reserved_ranges.items) |range| {
             if (range.containsWithMax(value.number, enum_range_max)) return error.InvalidFieldType;
         }
@@ -2917,21 +2910,11 @@ fn validateEnumDescriptor(allocator: std.mem.Allocator, enumeration: *const sche
             if (std.mem.eql(u8, name, value.name)) return error.InvalidFieldType;
         }
     }
-    if (alias_state.allow_alias and !has_duplicate_numbers) return error.InvalidFieldType;
-    try validateEnumValueCanonicalNames(allocator, enumeration);
+    enum_validation.validateValues(allocator, enumeration, alias_state.allow_alias) catch |err| switch (err) {
+        error.DuplicateEnumValue, error.UnusedEnumAlias => return error.InvalidFieldType,
+        error.OutOfMemory => return error.OutOfMemory,
+    };
     try validateDecodedReservedRanges(enumeration.reserved_ranges.items, enumeration.reserved_names.items, true, enum_range_max);
-}
-
-fn validateEnumValueCanonicalNames(allocator: std.mem.Allocator, enumeration: *const schema.EnumDescriptor) Error!void {
-    for (enumeration.values.items, 0..) |value, i| {
-        const key = try schema.enumValueCanonicalKey(allocator, enumeration.name, value.name);
-        defer allocator.free(key);
-        for (enumeration.values.items[i + 1 ..]) |other| {
-            const other_key = try schema.enumValueCanonicalKey(allocator, enumeration.name, other.name);
-            defer allocator.free(other_key);
-            if (std.mem.eql(u8, key, other_key) and !std.mem.eql(u8, value.name, other.name) and value.number != other.number) return error.InvalidFieldType;
-        }
-    }
 }
 
 fn validateDecodedReservedRanges(ranges: []const schema.ReservedRange, names: []const []const u8, is_enum: bool, max_end: i64) Error!void {
